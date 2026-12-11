@@ -2,7 +2,7 @@
 
 > **scopemap performs passive OSINT aggregation only.** It sends **zero active probes** to target hosts: no port scans, no banner grabs, no direct HTTP/TCP/UDP connections to target domains or IPs, and no DNS resolution of discovered names. It only queries fixed, public third-party record sources (currently the [crt.sh](https://crt.sh) Certificate Transparency search API and a public DNS-over-HTTPS JSON resolver).
 >
-> **Authorization required.** Only map domains and networks you own or are explicitly authorized to assess. Passive does not mean consequence-free: the results are sensitive, and you are responsible for how you use them.
+> **Authorization required.** scopemap is for authorized, defensive use only. Only map domains and networks you own or are explicitly authorized to assess. Passive does not mean consequence-free: the results are sensitive, and you are responsible for how you use them.
 
 `scopemap` discovers an organization's external attack surface (subdomains seen in public records) and refuses to work outside an explicit scope policy.
 
@@ -27,7 +27,7 @@ Requires Go 1.22+. No third-party dependencies.
 | `--target` | Domain to map (required). URLs, uppercase, ports and trailing dots are canonicalized. |
 | `--json` | Emit JSON assets (`domain`, `subdomain`, `source`, `first_seen`, `last_seen`). |
 
-Exit codes: `0` success, `1` a collector failed, `2` usage/scope error.
+Exit codes: `0` clean run, `1` partial failure (a collector errored; results from the others, and any partial results, are still printed), `2` usage, policy or scope error (nothing is queried).
 
 ## Scope policy
 
@@ -79,7 +79,15 @@ testdata/              offline fixtures
 
 `go test ./...` runs fully offline (fixtures in `testdata/`, local `httptest` servers).
 
-See [`CLAUDE.md`](CLAUDE.md) for the project's non-negotiable rules.
+See [`CLAUDE.md`](CLAUDE.md) for the project's non-negotiable rules and [`CONTRIBUTING.md`](CONTRIBUTING.md) for contribution requirements.
+
+## Security
+
+See [`SECURITY.md`](SECURITY.md) for the security posture and how to privately report a scope bypass or passive-boundary violation.
+
+## License
+
+Apache License 2.0; see [`LICENSE`](LICENSE).
 
 ## Policy hardening notes
 
