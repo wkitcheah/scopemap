@@ -25,7 +25,7 @@ Requires Go 1.22+. No third-party dependencies.
 |------|-------------|
 | `--scope` | Path to the scope policy JSON (required). |
 | `--target` | Domain to map (required). URLs, uppercase, ports and trailing dots are canonicalized. |
-| `--json` | Emit JSON assets (`domain`, `subdomain`, `source`, `first_seen`, `last_seen`). |
+| `--json` | Emit JSON assets (`domain`, `subdomain`, `source`, `first_seen`, `last_seen`, plus optional `type`, `cidr`, `asn`, `handle`, `registrar`, `status` for RDAP results). |
 
 Exit codes: `0` clean run, `1` partial failure (a collector errored; results from the others, and any partial results, are still printed), `2` usage, policy or scope error (nothing is queried).
 
@@ -54,7 +54,7 @@ See [`scope.example.json`](scope.example.json):
 
 | Name | Source | What it reads |
 |------|--------|---------------|
-| `crt.sh` | Certificate Transparency search (JSON) | Hostnames in certificates for `%.target`. |
+| `crt.sh` | Certificate Transparency search (JSON) | Hostnames in certificates for `%.target`, including expired ones (the historical archive). |
 | `certspotter` | SSLMate Cert Spotter CT Search API v1 (`https://api.certspotter.com`) | Hostnames in the target's unexpired public certificate issuances (`/v1/issuances`, subdomains included). Complements `crt.sh`'s archive; works unauthenticated, at most 3 requests per run. |
 | `doh` | Public DoH JSON resolver (default `https://cloudflare-dns.com/dns-query`, `application/dns-json`) | `NS`, `MX`, `CNAME` and `TXT` records of the target: owner/target hostnames, plus `include:`/`redirect=`/`a:`/`mx:` hosts of SPF records. |
 | `rdap` | Public RDAP (RFC 9083) via the `https://rdap.org` bootstrap | Domain target: the domain (registrar, status, handle) and its in-scope nameservers. IP target: the in-scope netblock(s) containing it, with handle and origin ASN where provided. |
@@ -67,7 +67,7 @@ Cert Spotter is unauthenticated by default and its free tier is rate-limited per
 
 Domain-only collectors (`crt.sh`, `certspotter`, `doh`) are skipped with a note, not failed, when the target is an IP. In `--json` output, netblock and RDAP assets add optional `type`, `cidr`, `asn`, `handle`, `registrar` and `status` fields; hostname-only assets keep the original five fields.
 
-scopemap only connects to the DoH resolver, never to names found in answers. The resolver itself recurses and may query the target's authoritative nameservers; that traffic comes from the resolver operator, not from scopemap. Collectors run independently: if one fails, the others' results are still printed and the exit code is `1`.
+scopemap only connects to the upstream APIs above (crt.sh, Cert Spotter, the DoH resolver and the RDAP service), never to names found in their data. The DoH resolver itself recurses and may query the target's authoritative nameservers; that traffic comes from the resolver operator, not from scopemap. Collectors run independently: if one fails, the others' results are still printed and the exit code is `1`.
 
 ## Safety design
 
