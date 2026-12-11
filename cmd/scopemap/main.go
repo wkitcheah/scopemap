@@ -18,12 +18,13 @@ import (
 
 	"github.com/wkitcheah/scopemap/internal/collectors"
 	"github.com/wkitcheah/scopemap/internal/collectors/ctlogs"
+	"github.com/wkitcheah/scopemap/internal/collectors/doh"
 	"github.com/wkitcheah/scopemap/internal/model"
 	"github.com/wkitcheah/scopemap/internal/scope"
 )
 
 func defaultCollectors(p scope.Policy) []collectors.Collector {
-	return []collectors.Collector{ctlogs.New(p)}
+	return []collectors.Collector{ctlogs.New(p), doh.New(p)}
 }
 
 func main() {
@@ -76,8 +77,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		if err != nil {
 			fmt.Fprintf(stderr, "warning: collector %s failed: %v\n", c.Name(), err)
 			failed = true
-			continue
 		}
+		// Keep whatever a collector returned, even alongside an error
+		// (a collector may succeed for some queries and fail for others).
 		assets = append(assets, got...)
 	}
 	sort.SliceStable(assets, func(i, j int) bool {

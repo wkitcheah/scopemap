@@ -20,7 +20,7 @@ The rules below are non-negotiable. Do not weaken them, work around them, or add
 
 ## 3. Layout and dependencies
 - Prefer the standard library; keep third-party dependencies at zero unless clearly justified.
-- `cmd/scopemap/` CLI (`--scope`, `--target`, `--json`); `internal/scope/`; `internal/collectors/` (+ `ctlogs/`); `internal/model/`; `testdata/`; `scope.example.json`; `README.md`.
+- `cmd/scopemap/` CLI (`--scope`, `--target`, `--json`); `internal/scope/`; `internal/collectors/` (+ `ctlogs/`, `doh/`); `internal/model/`; `testdata/`; `scope.example.json`; `README.md`.
 
 ## 4. Testing rules
 - `go test ./...` must run fully offline using `testdata/` fixtures. No live network calls in tests (use `httptest` servers or injected `http.RoundTripper`s).

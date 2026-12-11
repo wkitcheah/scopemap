@@ -116,27 +116,9 @@ func (c *Collector) parse(body []byte, domain string) ([]model.Asset, error) {
 	return out, nil
 }
 
-// normalize cleans a certificate name and keeps it only if it is a plain
-// hostname at or below domain and in scope.
+// normalize drops the CT wildcard prefix, then applies the shared hostname filter.
 func (c *Collector) normalize(n, domain string) (string, bool) {
-	n = strings.TrimSuffix(strings.ToLower(strings.TrimSpace(n)), ".")
-	n = strings.TrimPrefix(n, "*.")
-	if n == "" {
-		return "", false
-	}
-	for i := 0; i < len(n); i++ { // plain LDH hostname only: drops emails, paths, ports, etc.
-		ch := n[i]
-		if !(ch >= 'a' && ch <= 'z' || ch >= '0' && ch <= '9' || ch == '-' || ch == '.') {
-			return "", false
-		}
-	}
-	if n != domain && !strings.HasSuffix(n, "."+domain) {
-		return "", false
-	}
-	if !c.policy.InScope(n) {
-		return "", false
-	}
-	return n, true
+	return collectors.NormalizeHost(strings.TrimPrefix(strings.TrimSpace(n), "*."), domain, c.policy)
 }
 
 func parseTime(s string) time.Time {

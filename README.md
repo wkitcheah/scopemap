@@ -1,6 +1,6 @@
 # scopemap
 
-> **scopemap performs passive OSINT aggregation only.** It sends **zero active probes** to target hosts: no port scans, no banner grabs, no direct HTTP/TCP/UDP connections to target domains or IPs, and no DNS resolution of discovered names. It only queries fixed, public third-party record sources (currently the [crt.sh](https://crt.sh) Certificate Transparency search API).
+> **scopemap performs passive OSINT aggregation only.** It sends **zero active probes** to target hosts: no port scans, no banner grabs, no direct HTTP/TCP/UDP connections to target domains or IPs, and no DNS resolution of discovered names. It only queries fixed, public third-party record sources (currently the [crt.sh](https://crt.sh) Certificate Transparency search API and a public DNS-over-HTTPS JSON resolver).
 >
 > **Authorization required.** Only map domains and networks you own or are explicitly authorized to assess. Passive does not mean consequence-free: the results are sensitive, and you are responsible for how you use them.
 
@@ -46,6 +46,17 @@ See [`scope.example.json`](scope.example.json):
 - Targets are canonicalized (trim, lowercase, strip scheme/userinfo/path/port/trailing dot). Unicode IDNs must be supplied as punycode (`xn--…`).
 - Discovered names outside the policy are dropped from results.
 
+## Collectors
+
+| Name | Source | What it reads |
+|------|--------|---------------|
+| `crt.sh` | Certificate Transparency search (JSON) | Hostnames in certificates for `%.target`. |
+| `doh` | Public DoH JSON resolver (default `https://cloudflare-dns.com/dns-query`, `application/dns-json`) | `NS`, `MX`, `CNAME` and `TXT` records of the target: owner/target hostnames, plus `include:`/`redirect=`/`a:`/`mx:` hosts of SPF records. |
+
+Both collectors re-filter everything they receive: names must be plain hostnames at or below the target, allowlisted, and not denylisted, or they are dropped. `doh` timestamps are the query time (DNS has no history), so `first_seen` equals `last_seen`.
+
+scopemap only connects to the DoH resolver, never to names found in answers. The resolver itself recurses and may query the target's authoritative nameservers; that traffic comes from the resolver operator, not from scopemap. Collectors run independently: if one fails, the others' results are still printed and the exit code is `1`.
+
 ## Safety design
 
 - `scope.ValidatedTarget` has unexported fields and can only be built by `scope.NewValidatedTarget`; every collector accepts only that type, never a raw string.
@@ -59,6 +70,7 @@ cmd/scopemap/          CLI entrypoint
 internal/scope/        policy loader, canonicalizer, ValidatedTarget
 internal/collectors/   Collector interface, shared passive HTTP client
 internal/collectors/ctlogs/  crt.sh collector
+internal/collectors/doh/     DNS-over-HTTPS JSON collector
 internal/model/        normalized Asset
 testdata/              offline fixtures
 ```

@@ -1,0 +1,7 @@
+{"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,"Question":[{"name":"example.com","type":2}],
+ "Answer":[
+  {"name":"example.com","type":2,"TTL":3600,"data":"ns1.example.com."},
+  {"name":"example.com","type":2,"TTL":3600,"data":"NS2.Example.COM."},
+  {"name":"example.com","type":2,"TTL":3600,"data":"ns-123.awsdns-45.org."},
+  {"name":"example.com","type":2,"TTL":3600,"data":"admin.example.com."}
+ ]}

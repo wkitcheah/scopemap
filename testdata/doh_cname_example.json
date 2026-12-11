@@ -1,0 +1,6 @@
+{"Status":0,"Question":[{"name":"example.com","type":5}],
+ "Answer":[
+  {"name":"example.com","type":5,"TTL":60,"data":"edge.example.com."},
+  {"name":"edge.example.com","type":5,"TTL":60,"data":"d111.cdn.evil.net."},
+  {"name":"d111.cdn.evil.net","type":1,"TTL":60,"data":"203.0.113.9"}
+ ]}

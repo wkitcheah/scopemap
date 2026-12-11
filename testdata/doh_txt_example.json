@@ -1,0 +1,6 @@
+{"Status":0,"Question":[{"name":"example.com","type":16}],
+ "Answer":[
+  {"name":"example.com","type":16,"TTL":300,"data":"\"v=spf1 include:_spf.google.com include:mailer.example.com a:legacy.example.com/24 mx ~all\""},
+  {"name":"example.com","type":16,"TTL":300,"data":"\"google-site-verification=abc123 include:notspf.example.com\""},
+  {"name":"example.com","type":16,"TTL":300,"data":"\"v=spf1 redirect=spf.example.com\" \" -all\""}
+ ]}

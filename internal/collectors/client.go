@@ -30,6 +30,8 @@ type Client struct {
 	MaxRetries int
 	// BaseBackoff is the first retry delay; it doubles on each retry.
 	BaseBackoff time.Duration
+	// MaxBody bounds how many response bytes are read; <=0 means the 64 MiB default.
+	MaxBody int64
 
 	http        *http.Client
 	minInterval time.Duration
@@ -59,6 +61,11 @@ func NewClient(minInterval, timeout time.Duration, rt http.RoundTripper) *Client
 
 // Get fetches url (a fixed provider endpoint) and returns the body.
 func (c *Client) Get(ctx context.Context, url string) ([]byte, error) {
+	return c.GetAccept(ctx, url, "application/json")
+}
+
+// GetAccept is Get with an explicit Accept header (e.g. application/dns-json).
+func (c *Client) GetAccept(ctx context.Context, url, accept string) ([]byte, error) {
 	var lastErr error
 	delay := c.BaseBackoff
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
@@ -71,7 +78,7 @@ func (c *Client) Get(ctx context.Context, url string) ([]byte, error) {
 		if err := c.wait(ctx); err != nil {
 			return nil, err
 		}
-		body, retryAfter, retry, err := c.once(ctx, url)
+		body, retryAfter, retry, err := c.once(ctx, url, accept)
 		if err == nil {
 			return body, nil
 		}
@@ -86,13 +93,13 @@ func (c *Client) Get(ctx context.Context, url string) ([]byte, error) {
 	return nil, lastErr
 }
 
-func (c *Client) once(ctx context.Context, url string) (body []byte, retryAfter time.Duration, retry bool, err error) {
+func (c *Client) once(ctx context.Context, url, accept string) (body []byte, retryAfter time.Duration, retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, false, err
 	}
 	req.Header.Set("User-Agent", UserAgent)
-	req.Header.Set("Accept", "application/json")
+	req.Header.Set("Accept", accept)
 	resp, err := c.http.Do(req)
 	if err != nil {
 		return nil, 0, true, err
@@ -106,11 +113,15 @@ func (c *Client) once(ctx context.Context, url string) (body []byte, retryAfter 
 	if resp.StatusCode != http.StatusOK {
 		return nil, 0, false, fmt.Errorf("upstream status %d", resp.StatusCode)
 	}
-	body, err = io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	limit := c.MaxBody
+	if limit <= 0 {
+		limit = maxBody
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
 		return nil, 0, true, err
 	}
-	if len(body) > maxBody {
+	if int64(len(body)) > limit {
 		return nil, 0, false, errors.New("upstream response too large")
 	}
 	return body, 0, false, nil

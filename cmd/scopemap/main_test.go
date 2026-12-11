@@ -129,6 +129,88 @@ func TestExitCodes(t *testing.T) {
 	}
 }
 
+type partial struct{}
+
+func (partial) Name() string { return "partial" }
+func (partial) Collect(_ context.Context, t scope.ValidatedTarget) ([]model.Asset, error) {
+	return []model.Asset{{Domain: t.Domain(), Subdomain: "p." + t.Domain(), Source: "partial"}}, errors.New("one query failed")
+}
+
+// A collector that returns assets together with an error: exit 1, results still printed.
+func TestPartialResultsWithErrorAreKept(t *testing.T) {
+	good := policyFile(t, `{"allowlist":["example.com","*.example.com"]}`)
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"--scope", good, "--target", "example.com"}, &out, &errb,
+		func(scope.Policy) []collectors.Collector { return []collectors.Collector{partial{}} })
+	if code != 1 || !strings.Contains(out.String(), "p.example.com") || !strings.Contains(errb.String(), "one query failed") {
+		t.Fatalf("code=%d out=%q err=%q", code, out.String(), errb.String())
+	}
+}
+
+// One collector succeeds and another fails after returning partial results:
+// every returned asset is printed, warnings go only to stderr, and the exit
+// code is 1. In --json mode stdout must remain a single valid JSON document.
+func TestMixedSuccessAndPartialFailure(t *testing.T) {
+	good := policyFile(t, `{"allowlist":["example.com","*.example.com"]}`)
+	calls := 0
+	build := func(scope.Policy) []collectors.Collector {
+		return []collectors.Collector{fake{calls: &calls}, partial{}}
+	}
+	for _, asJSON := range []bool{false, true} {
+		args := []string{"--scope", good, "--target", "example.com"}
+		if asJSON {
+			args = append(args, "--json")
+		}
+		var out, errb bytes.Buffer
+		code := run(context.Background(), args, &out, &errb, build)
+		if code != 1 {
+			t.Fatalf("json=%v code=%d", asJSON, code)
+		}
+		for _, want := range []string{"a.example.com", "b.example.com", "p.example.com"} {
+			if !strings.Contains(out.String(), want) {
+				t.Errorf("json=%v stdout missing %q: %s", asJSON, want, out.String())
+			}
+		}
+		if strings.Contains(out.String(), "warning") || !strings.Contains(errb.String(), "collector partial failed") {
+			t.Errorf("json=%v warnings must be on stderr only: out=%q err=%q", asJSON, out.String(), errb.String())
+		}
+		if asJSON {
+			var assets []model.Asset
+			if err := json.Unmarshal(out.Bytes(), &assets); err != nil || len(assets) != 3 {
+				t.Errorf("stdout is not a valid 3-asset JSON array: %v %s", err, out.String())
+			}
+		}
+	}
+}
+
+// Usage and scope errors exit 2 before any collector runs, even if collectors would fail.
+func TestScopeErrorsNeverReachCollectors(t *testing.T) {
+	good := policyFile(t, `{"allowlist":["example.com"]}`)
+	for _, target := range []string{"evil.com", "", "exa mple.com", "*.example.com"} {
+		calls := 0
+		var out, errb bytes.Buffer
+		code := run(context.Background(), []string{"--scope", good, "--target", target}, &out, &errb,
+			func(scope.Policy) []collectors.Collector { return []collectors.Collector{fake{calls: &calls}} })
+		if code != 2 || calls != 0 || out.Len() != 0 {
+			t.Errorf("target %q: code=%d calls=%d stdout=%q", target, code, calls, out.String())
+		}
+	}
+}
+
+func TestDefaultCollectorsIncludeCTLogsAndDoH(t *testing.T) {
+	p, err := scope.ParsePolicy([]byte(`{"allowlist":["example.com"]}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, c := range defaultCollectors(p) {
+		got = append(got, c.Name())
+	}
+	if strings.Join(got, ",") != "crt.sh,doh" {
+		t.Fatalf("collectors = %v", got)
+	}
+}
+
 func TestJSONOutputIsValid(t *testing.T) {
 	good := policyFile(t, `{"allowlist":["example.com"]}`)
 	calls := 0
