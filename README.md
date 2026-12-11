@@ -29,6 +29,10 @@ Requires Go 1.22+. No third-party dependencies.
 
 Exit codes: `0` clean run, `1` partial failure (a collector errored; results from the others, and any partial results, are still printed), `2` usage, policy or scope error (nothing is queried).
 
+## Documentation
+
+See the [User Guide](docs/USER_GUIDE.md) for installation, writing a scope policy, reading output, exit codes, automation recipes and troubleshooting.
+
 ## Scope policy
 
 See [`scope.example.json`](scope.example.json):
