@@ -1,0 +1,76 @@
+# scopemap
+
+> **scopemap performs passive OSINT aggregation only.** It sends **zero active probes** to target hosts: no port scans, no banner grabs, no direct HTTP/TCP/UDP connections to target domains or IPs, and no DNS resolution of discovered names. It only queries fixed, public third-party record sources (currently the [crt.sh](https://crt.sh) Certificate Transparency search API).
+>
+> **Authorization required.** Only map domains and networks you own or are explicitly authorized to assess. Passive does not mean consequence-free: the results are sensitive, and you are responsible for how you use them.
+
+`scopemap` discovers an organization's external attack surface (subdomains seen in public records) and refuses to work outside an explicit scope policy.
+
+## Install / build
+
+```sh
+go build ./cmd/scopemap
+```
+
+Requires Go 1.22+. No third-party dependencies.
+
+## Usage
+
+```sh
+./scopemap --scope scope.example.json --target example.com          # table
+./scopemap --scope scope.example.json --target example.com --json   # JSON
+```
+
+| Flag | Description |
+|------|-------------|
+| `--scope` | Path to the scope policy JSON (required). |
+| `--target` | Domain to map (required). URLs, uppercase, ports and trailing dots are canonicalized. |
+| `--json` | Emit JSON assets (`domain`, `subdomain`, `source`, `first_seen`, `last_seen`). |
+
+Exit codes: `0` success, `1` a collector failed, `2` usage/scope error.
+
+## Scope policy
+
+See [`scope.example.json`](scope.example.json):
+
+```json
+{
+  "allowlist": ["example.com", "*.example.com", "203.0.113.0/24"],
+  "denylist":  ["admin.example.com", "*.internal.example.com", "203.0.113.128/25"]
+}
+```
+
+- Entries: exact domain, `*.domain.tld` (subdomains only, **not** the apex; bare-TLD wildcards like `*.com` are rejected), single IP, or CIDR block.
+- The **denylist always wins** over the allowlist.
+- **Fails closed:** a missing, empty, malformed, or allowlist-less policy is an error, as is any unknown field.
+- Targets are canonicalized (trim, lowercase, strip scheme/userinfo/path/port/trailing dot). Unicode IDNs must be supplied as punycode (`xn--…`).
+- Discovered names outside the policy are dropped from results.
+
+## Safety design
+
+- `scope.ValidatedTarget` has unexported fields and can only be built by `scope.NewValidatedTarget`; every collector accepts only that type, never a raw string.
+- Upstream requests: 10s hard timeout, `User-Agent: scopemap/0.1 (+https://github.com/wkitcheah/scopemap)`, per-provider rate limiting, exponential backoff (honouring `Retry-After`), no redirect following.
+- A test (`internal/collectors/passive_test.go`) fails the build if raw-socket or DNS-resolution APIs appear in non-test code.
+
+## Layout
+
+```
+cmd/scopemap/          CLI entrypoint
+internal/scope/        policy loader, canonicalizer, ValidatedTarget
+internal/collectors/   Collector interface, shared passive HTTP client
+internal/collectors/ctlogs/  crt.sh collector
+internal/model/        normalized Asset
+testdata/              offline fixtures
+```
+
+## Testing
+
+`go test ./...` runs fully offline (fixtures in `testdata/`, local `httptest` servers).
+
+See [`CLAUDE.md`](CLAUDE.md) for the project's non-negotiable rules.
+
+## Policy hardening notes
+
+Rejected as malformed (fail closed): allowlist prefixes of `/0` (any spelling, incl. `::ffff:0.0.0.0/96`), IPv4-mapped prefixes shorter than `/96`, zoned IPv6 (`fe80::1%eth0`), and hostnames whose last label is all digits (`3405803781`, `010.0.0.1`), which are ambiguous with IP spellings.
+An exact denylist entry (`internal.example.com`) blocks only that name; use `*.internal.example.com` to block its subtree (list both to block both).
+Keep real engagement policies in `scope.local.json` (git-ignored).

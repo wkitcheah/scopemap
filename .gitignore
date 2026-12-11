@@ -1,0 +1,31 @@
+# Binaries
+/scopemap
+/scopemap.exe
+/bin/
+/dist/
+*.exe
+*.test
+*.out
+
+# Local scope policies and results (may name real, authorized targets)
+scope.local.json
+*.local.json
+/output/
+/results/
+/out/
+*.log
+
+# Go tooling
+coverage.*
+*.prof
+go.work
+go.work.sum
+
+# Editors / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+
+# Claude Code local settings
+.claude/settings.local.json

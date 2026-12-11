@@ -1,0 +1,163 @@
+package collectors
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+const (
+	// UserAgent is sent on every upstream request.
+	UserAgent = "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)"
+	// MaxTimeout is the hard ceiling on a single upstream request.
+	MaxTimeout = 10 * time.Second
+
+	maxBody       = 64 << 20 // 64 MiB
+	maxRetryAfter = 30 * time.Second
+)
+
+// Client is the shared HTTP client for upstream OSINT APIs: fixed User-Agent,
+// <=10s timeout, per-provider rate limiting, exponential backoff on 429/5xx
+// and transport errors, and no redirect following.
+type Client struct {
+	// MaxRetries is the number of retries after the first attempt.
+	MaxRetries int
+	// BaseBackoff is the first retry delay; it doubles on each retry.
+	BaseBackoff time.Duration
+
+	http        *http.Client
+	minInterval time.Duration
+
+	mu   sync.Mutex
+	last time.Time
+}
+
+// NewClient returns a Client that spaces requests at least minInterval apart.
+// timeout is clamped to MaxTimeout. rt may be nil (default transport).
+func NewClient(minInterval, timeout time.Duration, rt http.RoundTripper) *Client {
+	if timeout <= 0 || timeout > MaxTimeout {
+		timeout = MaxTimeout
+	}
+	return &Client{
+		MaxRetries:  3,
+		BaseBackoff: time.Second,
+		minInterval: minInterval,
+		http: &http.Client{
+			Timeout:   timeout,
+			Transport: rt,
+			// Never follow redirects: a redirect could point at an unvetted host.
+			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
+		},
+	}
+}
+
+// Get fetches url (a fixed provider endpoint) and returns the body.
+func (c *Client) Get(ctx context.Context, url string) ([]byte, error) {
+	var lastErr error
+	delay := c.BaseBackoff
+	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
+		if attempt > 0 {
+			if err := sleep(ctx, delay); err != nil {
+				return nil, err
+			}
+			delay *= 2
+		}
+		if err := c.wait(ctx); err != nil {
+			return nil, err
+		}
+		body, retryAfter, retry, err := c.once(ctx, url)
+		if err == nil {
+			return body, nil
+		}
+		lastErr = err
+		if !retry || ctx.Err() != nil {
+			break
+		}
+		if retryAfter > delay {
+			delay = retryAfter
+		}
+	}
+	return nil, lastErr
+}
+
+func (c *Client) once(ctx context.Context, url string) (body []byte, retryAfter time.Duration, retry bool, err error) {
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
+	if err != nil {
+		return nil, 0, false, err
+	}
+	req.Header.Set("User-Agent", UserAgent)
+	req.Header.Set("Accept", "application/json")
+	resp, err := c.http.Do(req)
+	if err != nil {
+		return nil, 0, true, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
+		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
+		retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
+		return nil, retryAfter, true, fmt.Errorf("upstream status %d", resp.StatusCode)
+	}
+	if resp.StatusCode != http.StatusOK {
+		return nil, 0, false, fmt.Errorf("upstream status %d", resp.StatusCode)
+	}
+	body, err = io.ReadAll(io.LimitReader(resp.Body, maxBody+1))
+	if err != nil {
+		return nil, 0, true, err
+	}
+	if len(body) > maxBody {
+		return nil, 0, false, errors.New("upstream response too large")
+	}
+	return body, 0, false, nil
+}
+
+// parseRetryAfter understands both RFC 9110 forms (delay-seconds and
+// HTTP-date). Invalid, negative or past values yield 0; the result is capped.
+func parseRetryAfter(v string, now time.Time) time.Duration {
+	v = strings.TrimSpace(v)
+	if v == "" {
+		return 0
+	}
+	var d time.Duration
+	if secs, err := strconv.Atoi(v); err == nil {
+		d = time.Duration(secs) * time.Second
+	} else if t, err := http.ParseTime(v); err == nil {
+		d = t.Sub(now)
+	}
+	if d <= 0 {
+		return 0
+	}
+	return min(d, maxRetryAfter)
+}
+
+// wait enforces the per-provider minimum interval between requests.
+func (c *Client) wait(ctx context.Context) error {
+	c.mu.Lock()
+	now := time.Now()
+	at := c.last.Add(c.minInterval)
+	if at.Before(now) {
+		at = now
+	}
+	c.last = at
+	c.mu.Unlock()
+	return sleep(ctx, time.Until(at))
+}
+
+func sleep(ctx context.Context, d time.Duration) error {
+	if d <= 0 {
+		return ctx.Err()
+	}
+	t := time.NewTimer(d)
+	defer t.Stop()
+	select {
+	case <-ctx.Done():
+		return ctx.Err()
+	case <-t.C:
+		return nil
+	}
+}
