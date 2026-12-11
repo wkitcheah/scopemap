@@ -7,6 +7,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -212,5 +213,42 @@ func TestAllowRedirectsHopLimit(t *testing.T) {
 	var re *RedirectError
 	if !errors.As(err, &re) || checks != 2 {
 		t.Fatalf("err=%v checks=%d", err, checks)
+	}
+}
+
+func TestGetWithSendsExtraHeadersButNotUAOverride(t *testing.T) {
+	var got http.Header
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		got = r.Header.Clone()
+		w.Write([]byte("ok"))
+	}))
+	defer srv.Close()
+	h := http.Header{"authorization": {"Bearer t0k"}, "User-Agent": {"evil/1.0"}, "Accept": {"text/evil"}}
+	if _, err := newTestClient().GetWith(context.Background(), srv.URL, "application/json", h); err != nil {
+		t.Fatal(err)
+	}
+	if got.Get("Authorization") != "Bearer t0k" {
+		t.Errorf("Authorization = %q (header names must be canonicalized)", got.Get("Authorization"))
+	}
+	if got.Get("User-Agent") != UserAgent || got.Get("Accept") != "application/json" {
+		t.Errorf("UA=%q Accept=%q must not be overridable", got.Get("User-Agent"), got.Get("Accept"))
+	}
+}
+
+func TestErrorsNeverContainHeaderValues(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusBadGateway)
+		w.Write([]byte(r.Header.Get("Authorization")))
+	}))
+	defer srv.Close()
+	_, err := newTestClient().GetWith(context.Background(), srv.URL, "application/json", http.Header{"Authorization": {"Bearer s3cret"}})
+	if err == nil || strings.Contains(err.Error(), "s3cret") {
+		t.Fatalf("err = %v", err)
+	}
+	// Transport-level errors (unreachable server) carry the URL only.
+	srv.Close()
+	_, err = newTestClient().GetWith(context.Background(), srv.URL, "application/json", http.Header{"Authorization": {"Bearer s3cret"}})
+	if err == nil || strings.Contains(err.Error(), "s3cret") {
+		t.Fatalf("transport err = %v", err)
 	}
 }

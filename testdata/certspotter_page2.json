@@ -1,0 +1,6 @@
+[
+  {"id": "1004", "tbs_sha256": "aa44", "dns_names": ["www.example.com", "shop.example.com", "*.shop.example.com"],
+   "not_before": "2025-06-01T00:00:00Z", "not_after": "2025-09-01T00:00:00Z", "revoked": null},
+  {"id": 1005, "tbs_sha256": "aa55", "dns_names": ["*.*.example.com", "ns1.example.com"],
+   "not_before": "2025-02-02T02:02:02-00:00", "not_after": "2025-05-02T02:02:02Z", "revoked": false, "extra": {"x": [1]}}
+]

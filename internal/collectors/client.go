@@ -95,6 +95,13 @@ func (c *Client) Get(ctx context.Context, url string) ([]byte, error) {
 
 // GetAccept is Get with an explicit Accept header (e.g. application/dns-json).
 func (c *Client) GetAccept(ctx context.Context, url, accept string) ([]byte, error) {
+	return c.GetWith(ctx, url, accept, nil)
+}
+
+// GetWith is GetAccept plus extra request headers (e.g. Authorization). The
+// User-Agent and Accept headers cannot be overridden. Errors never include
+// header values: they carry only the URL and the upstream status.
+func (c *Client) GetWith(ctx context.Context, url, accept string, extra http.Header) ([]byte, error) {
 	var lastErr error
 	delay := c.BaseBackoff
 	for attempt := 0; attempt <= c.MaxRetries; attempt++ {
@@ -107,7 +114,7 @@ func (c *Client) GetAccept(ctx context.Context, url, accept string) ([]byte, err
 		if err := c.wait(ctx); err != nil {
 			return nil, err
 		}
-		body, retryAfter, retry, err := c.once(ctx, url, accept)
+		body, retryAfter, retry, err := c.once(ctx, url, accept, extra)
 		if err == nil {
 			return body, nil
 		}
@@ -122,10 +129,13 @@ func (c *Client) GetAccept(ctx context.Context, url, accept string) ([]byte, err
 	return nil, lastErr
 }
 
-func (c *Client) once(ctx context.Context, url, accept string) (body []byte, retryAfter time.Duration, retry bool, err error) {
+func (c *Client) once(ctx context.Context, url, accept string, extra http.Header) (body []byte, retryAfter time.Duration, retry bool, err error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, url, nil)
 	if err != nil {
 		return nil, 0, false, err
+	}
+	for k, v := range extra {
+		req.Header[http.CanonicalHeaderKey(k)] = v
 	}
 	req.Header.Set("User-Agent", UserAgent)
 	req.Header.Set("Accept", accept)

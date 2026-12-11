@@ -279,7 +279,7 @@ func TestDefaultCollectorsIncludeAllPassiveSources(t *testing.T) {
 	for _, c := range defaultCollectors(p) {
 		got = append(got, c.Name())
 	}
-	if strings.Join(got, ",") != "crt.sh,doh,rdap" {
+	if strings.Join(got, ",") != "crt.sh,certspotter,doh,rdap" {
 		t.Fatalf("collectors = %v", got)
 	}
 }

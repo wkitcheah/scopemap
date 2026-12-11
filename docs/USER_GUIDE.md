@@ -1,6 +1,6 @@
 # scopemap User Guide
 
-`scopemap` maps an organization's external attack surface using **passive public records only**: Certificate Transparency logs (`crt.sh`), DNS-over-HTTPS JSON lookups (`doh`) and public registration records (`rdap`). It sends no probes to the target or to anything it discovers. Use it only on assets you own or are explicitly authorized to assess.
+`scopemap` maps an organization's external attack surface using **passive public records only**: Certificate Transparency logs (`crt.sh` and `certspotter`), DNS-over-HTTPS JSON lookups (`doh`) and public registration records (`rdap`). It sends no probes to the target or to anything it discovers. Use it only on assets you own or are explicitly authorized to assess.
 
 All examples use fictional names: `example.com`, `example.org`, and the RFC 5737 documentation block `203.0.113.0/24`.
 
@@ -19,7 +19,7 @@ Requires **Go 1.22+**. `scopemap` has **zero third-party dependencies** (standar
 go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.2.0
 ```
 
-`v0.2.0` adds the `rdap` collector and IP-target support described in this guide; the earlier `v0.1.0` has only `crt.sh` and `doh`.
+`v0.2.0` adds the `rdap` collector and IP-target support described in this guide; the earlier `v0.1.0` has only `crt.sh` and `doh`. The `certspotter` source described below is newer than `v0.2.0`: install `@main` to get it until the next release is tagged.
 
 The binary lands in `$(go env GOPATH)/bin` (or `$GOBIN`). If the repository is still private, Go needs to bypass the public module proxy and use your git credentials:
 
@@ -107,7 +107,7 @@ The repository's `scope.example.json` also shows an IP range:
 | A test network | `203.0.113.0/24` | |
 | A network minus its upper half | `203.0.113.0/24` | `203.0.113.128/25` |
 
-> **IP targets and netblocks.** With an IP `--target`, only `rdap` runs (`crt.sh` and `doh` are skipped). It reports a registered netblock only if an allowlisted range **fully contains** it and **no denylisted range overlaps** it at all. A registry allocation larger than your allowlisted range, or one that overlaps a denied range, is dropped. For example, with `scope.example.json` the registered `203.0.113.0/24` is dropped because it overlaps the denied `203.0.113.128/25`; with an allowlist of just `203.0.113.0/24` it is reported.
+> **IP targets and netblocks.** With an IP `--target`, only `rdap` runs (`crt.sh`, `certspotter` and `doh` are skipped). It reports a registered netblock only if an allowlisted range **fully contains** it and **no denylisted range overlaps** it at all. A registry allocation larger than your allowlisted range, or one that overlaps a denied range, is dropped. For example, with `scope.example.json` the registered `203.0.113.0/24` is dropped because it overlaps the denied `203.0.113.128/25`; with an allowlist of just `203.0.113.0/24` it is reported.
 
 ## 3. Running scans and reading output
 
@@ -116,14 +116,17 @@ scopemap --scope scope.json --target example.com
 ```
 
 ```
-ASSET             TYPE        SOURCE  FIRST SEEN  LAST SEEN
-api.example.com   host        crt.sh  2022-01-05  2025-11-02
-example.com       domain      rdap    1995-08-14  2026-01-16
-example.com       host        crt.sh  2023-03-01  2026-08-25
-example.com       host        doh     2026-12-11  2026-12-11
-mail.example.com  host        doh     2026-12-11  2026-12-11
-ns1.example.com   nameserver  rdap    1995-08-14  2026-01-16
-www.example.com   host        crt.sh  2023-03-01  2024-06-15
+ASSET             TYPE        SOURCE       FIRST SEEN  LAST SEEN
+api.example.com   host        certspotter  2025-03-05  2025-03-05
+api.example.com   host        crt.sh       2022-01-05  2025-11-02
+example.com       domain      rdap         1995-08-14  2026-01-16
+example.com       host        crt.sh       2023-03-01  2026-08-25
+example.com       host        doh          2026-12-11  2026-12-11
+mail.example.com  host        doh          2026-12-11  2026-12-11
+ns1.example.com   nameserver  rdap         1995-08-14  2026-01-16
+shop.example.com  host        certspotter  2025-06-01  2025-06-01
+www.example.com   host        certspotter  2025-01-10  2025-06-01
+www.example.com   host        crt.sh       2023-03-01  2024-06-15
 ```
 
 (Illustrative values.) Rows are sorted by name, then type, then source.
@@ -131,9 +134,9 @@ www.example.com   host        crt.sh  2023-03-01  2024-06-15
 | Column | Meaning |
 |--------|---------|
 | `ASSET` | The observed hostname (lowercase, no wildcard prefix, can be the apex), or the CIDR of a netblock. |
-| `TYPE` | `host`: a plain hostname from `crt.sh` or `doh`. `domain`: the registered domain (`rdap`). `nameserver`: a nameserver listed in the domain's registration (`rdap`). `netblock`: an IP allocation (`rdap`, IP targets). |
-| `SOURCE` | Which passive source saw it. `crt.sh`: a name in a publicly logged certificate. `doh`: a name in the target's `NS`, `MX`, `CNAME` or SPF `TXT` records (or the target itself). `rdap`: the registry's record for the domain or IP. |
-| `FIRST SEEN` / `LAST SEEN` | `crt.sh`: earliest and latest certificate-log timestamps for that name. `doh`: the time of the query (DNS has no history), so both dates are equal. `rdap`: the registry's `registration` and `last changed` dates (a missing date falls back to the other, then to the query time). A missing date prints as `-`. |
+| `TYPE` | `host`: a plain hostname from `crt.sh`, `certspotter` or `doh`. `domain`: the registered domain (`rdap`). `nameserver`: a nameserver listed in the domain's registration (`rdap`). `netblock`: an IP allocation (`rdap`, IP targets). |
+| `SOURCE` | Which passive source saw it. `crt.sh`: a name in a publicly logged certificate (including expired ones). `certspotter`: a name in an unexpired public certificate issuance, from SSLMate's Cert Spotter. `doh`: a name in the target's `NS`, `MX`, `CNAME` or SPF `TXT` records (or the target itself). `rdap`: the registry's record for the domain or IP. |
+| `FIRST SEEN` / `LAST SEEN` | `crt.sh`: earliest and latest certificate-log timestamps for that name. `certspotter`: the earliest and latest issuance (`not_before`) dates of the certificates naming it; expiry dates are not reported. `doh`: the time of the query (DNS has no history), so both dates are equal. `rdap`: the registry's `registration` and `last changed` dates (a missing date falls back to the other, then to the query time). A missing date prints as `-`. |
 
 A name seen by several sources appears once per source and type; see [section 5](#5-automation-and-inventory-diffing) for deduplicating. A wildcard certificate (`*.example.com`) is reported as its base name (`example.com`); the individual hosts behind it are not visible.
 
@@ -159,10 +162,10 @@ scopemap --scope scope.json --target example.com --json
 |-------|---------|
 | `domain` | The validated target (domain or IP) the asset was found under. |
 | `subdomain` | The observed hostname. Omitted for netblocks. |
-| `source` | `crt.sh`, `doh` or `rdap`. |
+| `source` | `crt.sh`, `certspotter`, `doh` or `rdap`. |
 | `first_seen`, `last_seen` | RFC 3339 timestamps in UTC. |
 
-`rdap` results add optional fields that are omitted when empty, so `crt.sh` and `doh` records keep exactly the five fields above:
+`rdap` results add optional fields that are omitted when empty, so hostname records from `crt.sh`, `certspotter` and `doh` keep exactly the five fields above:
 
 | Optional field | Meaning |
 |----------------|---------|
@@ -184,7 +187,7 @@ ASSET           TYPE      SOURCE  FIRST SEEN  LAST SEEN
 203.0.113.0/24  netblock  rdap    2010-05-01  2024-03-04
 ```
 
-with `crt.sh` and `doh` skipped on stderr (`note: collector crt.sh skipped: ctlogs: IP targets are not supported by CT log search: unsupported target type`). That is not a failure and does not change the exit code. Its JSON is:
+with `crt.sh`, `certspotter` and `doh` skipped on stderr (for example `note: collector crt.sh skipped: ctlogs: IP targets are not supported by CT log search: unsupported target type`). That is not a failure and does not change the exit code. Its JSON is:
 
 ```json
 [
@@ -202,7 +205,17 @@ with `crt.sh` and `doh` skipped on stderr (`note: collector crt.sh skipped: ctlo
 ]
 ```
 
-No results is `[]` (JSON) or just the header row (table). A run takes seconds to tens of seconds because requests are deliberately rate-limited (about 5 s between `crt.sh` requests, 2 s between RDAP requests, 1 s between DoH requests) and the whole run is capped at 2 minutes.
+No results is `[]` (JSON) or just the header row (table). A run takes seconds to tens of seconds because requests are deliberately rate-limited (about 5 s between `crt.sh` requests, 3 s between Cert Spotter requests, 2 s between RDAP requests, 1 s between DoH requests) and the whole run is capped at 2 minutes.
+
+### Optional: Cert Spotter API token
+
+`certspotter` works with no account. Unauthenticated queries are limited per hour (SSLMate does not publish the number), and each run makes at most 3 requests (the last one confirms there are no more pages). If you have a Cert Spotter API key, export it to raise the limits:
+
+```sh
+export SCOPEMAP_CERTSPOTTER_TOKEN='your-api-key'     # or CERTSPOTTER_API_TOKEN
+```
+
+The first of the two variables that is set wins. The token is sent only as `Authorization: Bearer ...` to `api.certspotter.com`; it is never printed, logged, or included in warnings. A token containing spaces or control characters is rejected, and that collector then fails (exit `1`) with a message naming the variable, not its value.
 
 ## 4. Exit codes and partial failures
 
@@ -302,10 +315,11 @@ fi
 | `invalid target: non-ASCII input; supply IDN names in punycode (xn--) form` | Convert the name to punycode. |
 | `--scope and --target are both required` | Pass both flags. |
 
-**`warning: collector crt.sh failed: ctlogs: upstream status 502` (or `429`), exit `1`.** `crt.sh` is a shared public service that is often overloaded or rate-limiting. `scopemap` already retries up to 3 times with exponential backoff (1 s, 2 s, 4 s, longer if the server sends `Retry-After`, capped at 30 s) and gives up after a 10-second request timeout. The `doh` results are still printed. Wait a few minutes and run again; do not loop on it. A `doh` failure looks like `warning: collector doh failed: doh NS: upstream status 429` (one line per failed record type) and an `rdap` failure like `warning: collector rdap failed: rdap: https://rdap.org: upstream status 503`. A refused or invalid RDAP redirect appears as `redirect refused: ...`; `rdap` follows its bootstrap service's redirects only to public https hosts that are not in scope (at most 3 hops) and never retries a refused one. RDAP answering `404` means "no record" and is not an error.
+**`warning: collector crt.sh failed: ctlogs: upstream status 502` (or `429`), exit `1`.** `crt.sh` is a shared public service that is often overloaded or rate-limiting. `scopemap` already retries up to 3 times with exponential backoff (1 s, 2 s, 4 s, longer if the server sends `Retry-After`, capped at 30 s) and gives up after a 10-second request timeout. The `doh` results are still printed. Wait a few minutes and run again; do not loop on it. `certspotter` fails the same way: `warning: collector certspotter failed: certspotter: page 1: upstream status 429` means the hourly quota is used up (wait, or set a token as above). If a domain has more issuances than three pages hold you get `certspotter: results truncated after 3 pages (more issuances may exist; query limit protection)`: the names found so far are printed and the exit code is `1`; use `crt.sh` for the full history or a token for higher limits. A `doh` failure looks like `warning: collector doh failed: doh NS: upstream status 429` (one line per failed record type) and an `rdap` failure like `warning: collector rdap failed: rdap: https://rdap.org: upstream status 503`. A refused or invalid RDAP redirect appears as `redirect refused: ...`; `rdap` follows its bootstrap service's redirects only to public https hosts that are not in scope (at most 3 hops) and never retries a refused one. RDAP answering `404` means "no record" and is not an error.
 
 **A host I know exists is missing.** Results are limited to what public records show, and by your policy:
 
+- `certspotter` lists only **unexpired** issuances and is capped at three pages, so it will miss names whose certificates have expired (`crt.sh` keeps those).
 - `crt.sh` only lists names in **publicly trusted certificates that were logged to Certificate Transparency**. Hosts on internal or private CAs, self-signed certificates, or with no TLS certificate at all (for example an HTTP-only or mail-only host) never appear. Hosts behind a wildcard certificate show only as the wildcard's base name.
 - `doh` only reads the target's own `NS`, `MX`, `CNAME` and SPF `TXT` records; it does not enumerate subdomains.
 - `rdap` only knows **registered domains** and IP allocations, so a subdomain target such as `www.example.com` usually yields nothing from it, and nameservers on a third-party DNS provider are dropped by the policy.

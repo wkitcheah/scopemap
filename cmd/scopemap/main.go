@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/wkitcheah/scopemap/internal/collectors"
+	"github.com/wkitcheah/scopemap/internal/collectors/certspotter"
 	"github.com/wkitcheah/scopemap/internal/collectors/ctlogs"
 	"github.com/wkitcheah/scopemap/internal/collectors/doh"
 	"github.com/wkitcheah/scopemap/internal/collectors/rdap"
@@ -25,7 +26,7 @@ import (
 )
 
 func defaultCollectors(p scope.Policy) []collectors.Collector {
-	return []collectors.Collector{ctlogs.New(p), doh.New(p), rdap.New(p)}
+	return []collectors.Collector{ctlogs.New(p), certspotter.New(p), doh.New(p), rdap.New(p)}
 }
 
 func main() {

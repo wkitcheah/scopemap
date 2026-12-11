@@ -5,9 +5,10 @@
 `scopemap` is a **passive public-record aggregator**. Its safety rests on a few invariants. Breaking any of them is treated as a security vulnerability, not a feature request.
 
 ### 1. Passive-only
-- Discovery uses only third-party public records: Certificate Transparency search (`crt.sh`), a public DNS-over-HTTPS JSON resolver, and public RDAP records.
+- Discovery uses only third-party public records: Certificate Transparency search (`crt.sh` and SSLMate's Cert Spotter API), a public DNS-over-HTTPS JSON resolver, and public RDAP records.
 - `scopemap` performs **no active scanning, port probing, banner grabbing, or direct connections** to target hosts or to any hostname or IP found in collected data. The only hosts it contacts are the fixed upstream provider endpoints (the DoH endpoint is operator-configured, https-only, and never derived from data).
 - Upstream calls use a hard timeout of at most 10s, an explicit `User-Agent`, per-provider rate limiting, exponential backoff, and bounded response reads. Redirects are blocked, except that the RDAP collector follows its bootstrap service's redirects to the authoritative registry (https:443 only, at most 3 hops, public hostnames only, never an in-scope host or the target).
+- Secrets: the optional Cert Spotter token (`SCOPEMAP_CERTSPOTTER_TOKEN` / `CERTSPOTTER_API_TOKEN`) is read only from the environment, sent only as `Authorization: Bearer` to the configured https API, never forwarded on redirects (redirects are blocked for that collector), and never written to output, warnings or errors. A malformed token makes that collector fail closed without echoing it. Unauthenticated use is the default.
 - Caveat: redirect validation is hostname-level. scopemap never resolves DNS itself, so it cannot detect a public-looking RDAP redirect host that resolves to a private address. Redirect responses are only parsed as strictly typed JSON, never reflected or followed further.
 - Caveat: a public DoH resolver recurses on your behalf and may query the target's authoritative nameservers. That traffic comes from the resolver operator, not from `scopemap`. Use only the `crt.sh` collector if that is unacceptable.
 
