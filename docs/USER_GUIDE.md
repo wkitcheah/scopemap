@@ -16,10 +16,10 @@ All examples use fictional names: `example.com`, `example.org`, and the RFC 5737
 Requires **Go 1.22+**. `scopemap` has **zero third-party dependencies** (standard library only).
 
 ```sh
-go install github.com/wkitcheah/scopemap/cmd/scopemap@main
+go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.2.0
 ```
 
-The `rdap` collector and IP-target support described in this guide are newer than the `v0.1.0` tag, which has only `crt.sh` and `doh` (use `@v0.1.0` for that older behavior).
+`v0.2.0` adds the `rdap` collector and IP-target support described in this guide; the earlier `v0.1.0` has only `crt.sh` and `doh`.
 
 The binary lands in `$(go env GOPATH)/bin` (or `$GOBIN`). If the repository is still private, Go needs to bypass the public module proxy and use your git credentials:
 
