@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"sync"
@@ -21,6 +22,18 @@ const (
 	maxBody       = 64 << 20 // 64 MiB
 	maxRetryAfter = 30 * time.Second
 )
+
+// StatusError is returned for a non-200 upstream response.
+type StatusError struct{ Code int }
+
+func (e *StatusError) Error() string { return fmt.Sprintf("upstream status %d", e.Code) }
+
+// RedirectError is returned when a redirect was rejected by the Client's
+// redirect policy. It is never retried.
+type RedirectError struct{ Err error }
+
+func (e *RedirectError) Error() string { return "redirect refused: " + e.Err.Error() }
+func (e *RedirectError) Unwrap() error { return e.Err }
 
 // Client is the shared HTTP client for upstream OSINT APIs: fixed User-Agent,
 // <=10s timeout, per-provider rate limiting, exponential backoff on 429/5xx
@@ -56,6 +69,22 @@ func NewClient(minInterval, timeout time.Duration, rt http.RoundTripper) *Client
 			// Never follow redirects: a redirect could point at an unvetted host.
 			CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 		},
+	}
+}
+
+// AllowRedirects opts this Client in to following at most maxHops redirects.
+// check is called with every redirect target and must return an error to
+// refuse it. Clients never follow redirects unless this is called, and the
+// Client's overall timeout and body limit apply across all hops.
+func (c *Client) AllowRedirects(maxHops int, check func(*url.URL) error) {
+	c.http.CheckRedirect = func(req *http.Request, via []*http.Request) error {
+		if len(via) > maxHops {
+			return &RedirectError{fmt.Errorf("more than %d redirects", maxHops)}
+		}
+		if err := check(req.URL); err != nil {
+			return &RedirectError{err}
+		}
+		return nil
 	}
 }
 
@@ -102,16 +131,17 @@ func (c *Client) once(ctx context.Context, url, accept string) (body []byte, ret
 	req.Header.Set("Accept", accept)
 	resp, err := c.http.Do(req)
 	if err != nil {
-		return nil, 0, true, err
+		var re *RedirectError
+		return nil, 0, !errors.As(err, &re), err // a refused redirect is never retried
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode == http.StatusTooManyRequests || resp.StatusCode >= 500 {
 		io.Copy(io.Discard, io.LimitReader(resp.Body, 1<<16))
 		retryAfter = parseRetryAfter(resp.Header.Get("Retry-After"), time.Now())
-		return nil, retryAfter, true, fmt.Errorf("upstream status %d", resp.StatusCode)
+		return nil, retryAfter, true, &StatusError{resp.StatusCode}
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, 0, false, fmt.Errorf("upstream status %d", resp.StatusCode)
+		return nil, 0, false, &StatusError{resp.StatusCode}
 	}
 	limit := c.MaxBody
 	if limit <= 0 {

@@ -6,7 +6,8 @@ The rules below are non-negotiable. Do not weaken them, work around them, or add
 ## 1. Strict passive-only constraint
 - scopemap is a passive public-record aggregator. NEVER write active network probing, port scanning, banner grabbing, or any direct HTTP/TCP/UDP connection to discovered target domains or IP addresses (no `net.Dial`, `net.Lookup*`, `http.Get` against targets, etc.).
 - All discovery goes through passive third-party public records: Certificate Transparency search APIs (starting with `crt.sh`) plus an extensible passive collector interface (public DNS datasets / RDAP).
-- The only hosts the program may contact are the fixed, hardcoded upstream OSINT API endpoints of each collector — never a host derived from discovered data.
+- The only hosts the program may contact are the fixed upstream OSINT API endpoints of each collector (the DoH and RDAP base URLs are operator-configured, https-only, never derived from discovered data).
+- Redirects are never followed, with ONE narrow exception: the RDAP collector follows its bootstrap service's redirects to the authoritative registry/RIR, opted in via `Client.AllowRedirects` with: https on port 443 only, at most 3 hops, public-looking DNS hostnames only (no IP literals, single-label/internal TLDs), and never an in-scope host or the target itself. `ctlogs` and `doh` must keep redirects blocked.
 - Every upstream call must have: a timeout <= 10s, the header `User-Agent: scopemap/0.1 (+https://github.com/wkitcheah/scopemap)`, per-provider rate limiting, and exponential backoff on retries (honour `Retry-After`).
 
 ## 2. Compile-time scope guardrail (`internal/scope`)
@@ -20,7 +21,7 @@ The rules below are non-negotiable. Do not weaken them, work around them, or add
 
 ## 3. Layout and dependencies
 - Prefer the standard library; keep third-party dependencies at zero unless clearly justified.
-- `cmd/scopemap/` CLI (`--scope`, `--target`, `--json`); `internal/scope/`; `internal/collectors/` (+ `ctlogs/`, `doh/`); `internal/model/`; `testdata/`; `scope.example.json`; `README.md`.
+- `cmd/scopemap/` CLI (`--scope`, `--target`, `--json`); `internal/scope/`; `internal/collectors/` (+ `ctlogs/`, `doh/`, `rdap/`); `internal/model/`; `testdata/`; `scope.example.json`; `README.md`.
 
 ## 4. Testing rules
 - `go test ./...` must run fully offline using `testdata/` fixtures. No live network calls in tests (use `httptest` servers or injected `http.RoundTripper`s).

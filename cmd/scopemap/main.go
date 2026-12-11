@@ -19,12 +19,13 @@ import (
 	"github.com/wkitcheah/scopemap/internal/collectors"
 	"github.com/wkitcheah/scopemap/internal/collectors/ctlogs"
 	"github.com/wkitcheah/scopemap/internal/collectors/doh"
+	"github.com/wkitcheah/scopemap/internal/collectors/rdap"
 	"github.com/wkitcheah/scopemap/internal/model"
 	"github.com/wkitcheah/scopemap/internal/scope"
 )
 
 func defaultCollectors(p scope.Policy) []collectors.Collector {
-	return []collectors.Collector{ctlogs.New(p), doh.New(p)}
+	return []collectors.Collector{ctlogs.New(p), doh.New(p), rdap.New(p)}
 }
 
 func main() {
@@ -74,6 +75,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 	failed := false
 	for _, c := range build(policy) {
 		got, err := c.Collect(ctx, vt)
+		if errors.Is(err, collectors.ErrUnsupportedTarget) {
+			fmt.Fprintf(stderr, "note: collector %s skipped: %v\n", c.Name(), err)
+			continue
+		}
 		if err != nil {
 			fmt.Fprintf(stderr, "warning: collector %s failed: %v\n", c.Name(), err)
 			failed = true
@@ -83,10 +88,14 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		assets = append(assets, got...)
 	}
 	sort.SliceStable(assets, func(i, j int) bool {
-		if assets[i].Subdomain != assets[j].Subdomain {
-			return assets[i].Subdomain < assets[j].Subdomain
+		a, b := assets[i], assets[j]
+		if a.Name() != b.Name() {
+			return a.Name() < b.Name()
 		}
-		return assets[i].Source < assets[j].Source
+		if a.TypeLabel() != b.TypeLabel() {
+			return a.TypeLabel() < b.TypeLabel()
+		}
+		return a.Source < b.Source
 	})
 
 	if *asJSON {
@@ -98,9 +107,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		}
 	} else {
 		tw := tabwriter.NewWriter(stdout, 0, 4, 2, ' ', 0)
-		fmt.Fprintln(tw, "SUBDOMAIN\tSOURCE\tFIRST SEEN\tLAST SEEN")
+		fmt.Fprintln(tw, "ASSET\tTYPE\tSOURCE\tFIRST SEEN\tLAST SEEN")
 		for _, a := range assets {
-			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\n", a.Subdomain, a.Source, a.FirstSeen.Format("2006-01-02"), a.LastSeen.Format("2006-01-02"))
+			fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", a.Name(), a.TypeLabel(), a.Source, day(a.FirstSeen), day(a.LastSeen))
 		}
 		tw.Flush()
 	}
@@ -108,4 +117,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		return 1
 	}
 	return 0
+}
+
+func day(t time.Time) string {
+	if t.IsZero() {
+		return "-"
+	}
+	return t.Format("2006-01-02")
 }

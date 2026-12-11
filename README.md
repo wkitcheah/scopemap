@@ -1,6 +1,6 @@
 # scopemap
 
-> **scopemap performs passive OSINT aggregation only.** It sends **zero active probes** to target hosts: no port scans, no banner grabs, no direct HTTP/TCP/UDP connections to target domains or IPs, and no DNS resolution of discovered names. It only queries fixed, public third-party record sources (currently the [crt.sh](https://crt.sh) Certificate Transparency search API and a public DNS-over-HTTPS JSON resolver).
+> **scopemap performs passive OSINT aggregation only.** It sends **zero active probes** to target hosts: no port scans, no banner grabs, no direct HTTP/TCP/UDP connections to target domains or IPs, and no DNS resolution of discovered names. It only queries fixed, public third-party record sources (currently the [crt.sh](https://crt.sh) Certificate Transparency search API, a public DNS-over-HTTPS JSON resolver, and public RDAP registration records).
 >
 > **Authorization required.** scopemap is for authorized, defensive use only. Only map domains and networks you own or are explicitly authorized to assess. Passive does not mean consequence-free: the results are sensitive, and you are responsible for how you use them.
 
@@ -56,8 +56,13 @@ See [`scope.example.json`](scope.example.json):
 |------|--------|---------------|
 | `crt.sh` | Certificate Transparency search (JSON) | Hostnames in certificates for `%.target`. |
 | `doh` | Public DoH JSON resolver (default `https://cloudflare-dns.com/dns-query`, `application/dns-json`) | `NS`, `MX`, `CNAME` and `TXT` records of the target: owner/target hostnames, plus `include:`/`redirect=`/`a:`/`mx:` hosts of SPF records. |
+| `rdap` | Public RDAP (RFC 9083) via the `https://rdap.org` bootstrap | Domain target: the domain (registrar, status, handle) and its in-scope nameservers. IP target: the in-scope netblock(s) containing it, with handle and origin ASN where provided. |
 
-Both collectors re-filter everything they receive: names must be plain hostnames at or below the target, allowlisted, and not denylisted, or they are dropped. `doh` timestamps are the query time (DNS has no history), so `first_seen` equals `last_seen`.
+All collectors re-filter everything they receive: names must be plain hostnames at or below the target, allowlisted, and not denylisted, or they are dropped. `doh` timestamps are the query time (DNS has no history), so `first_seen` equals `last_seen`.
+
+`rdap` keeps a netblock only if an allowlisted range fully contains it and no denylisted range overlaps it, so an ISP allocation larger than your allowlisted range yields nothing. Dates come from the `registration` and `last changed` events. Only the registrar organization is read from entities, never registrant or contact data. A `404` means "no record" (no error); RDAP covers registered domains, so a subdomain target usually returns nothing. `rdap.org` redirects to the authoritative registry; this is the only collector that follows redirects, under strict limits (https:443, at most 3 hops, public hostnames, never in-scope hosts).
+
+Domain-only collectors (`crt.sh`, `doh`) are skipped with a note, not failed, when the target is an IP. In `--json` output, netblock and RDAP assets add optional `type`, `cidr`, `asn`, `handle`, `registrar` and `status` fields; hostname-only assets keep the original five fields.
 
 scopemap only connects to the DoH resolver, never to names found in answers. The resolver itself recurses and may query the target's authoritative nameservers; that traffic comes from the resolver operator, not from scopemap. Collectors run independently: if one fails, the others' results are still printed and the exit code is `1`.
 
@@ -75,6 +80,7 @@ internal/scope/        policy loader, canonicalizer, ValidatedTarget
 internal/collectors/   Collector interface, shared passive HTTP client
 internal/collectors/ctlogs/  crt.sh collector
 internal/collectors/doh/     DNS-over-HTTPS JSON collector
+internal/collectors/rdap/    RDAP collector
 internal/model/        normalized Asset
 testdata/              offline fixtures
 ```

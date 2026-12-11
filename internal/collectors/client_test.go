@@ -2,8 +2,11 @@ package collectors
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -129,5 +132,85 @@ func TestNewClientClampsTimeout(t *testing.T) {
 	}
 	if MaxTimeout > 10*time.Second {
 		t.Fatal("MaxTimeout > 10s")
+	}
+}
+
+func TestStatusErrorIsTyped(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusNotFound) }))
+	defer srv.Close()
+	_, err := newTestClient().Get(context.Background(), srv.URL)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != 404 || err.Error() != "upstream status 404" {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// Redirects stay blocked unless a Client explicitly opts in.
+func TestRedirectsBlockedByDefault(t *testing.T) {
+	var hit int32
+	other := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { atomic.AddInt32(&hit, 1) }))
+	defer other.Close()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, other.URL, 302) }))
+	defer srv.Close()
+	_, err := newTestClient().Get(context.Background(), srv.URL)
+	var se *StatusError
+	if !errors.As(err, &se) || se.Code != 302 || hit != 0 {
+		t.Fatalf("err=%v hit=%d", err, hit)
+	}
+}
+
+func TestAllowRedirects(t *testing.T) {
+	var final int32
+	dst := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		atomic.AddInt32(&final, 1)
+		w.Write([]byte("ok"))
+	}))
+	defer dst.Close()
+	src := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, dst.URL+"/x", 301) }))
+	defer src.Close()
+
+	// Allowed, and the check sees the redirect target.
+	var seen string
+	c := newTestClient()
+	c.AllowRedirects(3, func(u *url.URL) error { seen = u.String(); return nil })
+	if b, err := c.Get(context.Background(), src.URL); err != nil || string(b) != "ok" || seen != dst.URL+"/x" {
+		t.Fatalf("b=%q err=%v seen=%q", b, err, seen)
+	}
+
+	// Refused by the check: typed, unwrappable, never retried, target not contacted.
+	atomic.StoreInt32(&final, 0)
+	var checks int32
+	c = newTestClient()
+	c.AllowRedirects(3, func(*url.URL) error { atomic.AddInt32(&checks, 1); return fmt.Errorf("nope") })
+	_, err := c.Get(context.Background(), src.URL)
+	var re *RedirectError
+	if !errors.As(err, &re) || re.Err.Error() != "nope" || final != 0 || checks != 1 {
+		t.Fatalf("err=%v final=%d checks=%d (must be refused exactly once, no retries)", err, final, checks)
+	}
+
+	// Body limit still applies after redirects.
+	big := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.Write(make([]byte, 100)) }))
+	defer big.Close()
+	hop := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, big.URL, 302) }))
+	defer hop.Close()
+	c = newTestClient()
+	c.MaxBody = 10
+	c.AllowRedirects(3, func(*url.URL) error { return nil })
+	if _, err := c.Get(context.Background(), hop.URL); err == nil || err.Error() != "upstream response too large" {
+		t.Fatalf("limit after redirect: %v", err)
+	}
+}
+
+func TestAllowRedirectsHopLimit(t *testing.T) {
+	var srv *httptest.Server
+	srv = httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { http.Redirect(w, r, srv.URL, 302) }))
+	defer srv.Close()
+	var checks int32
+	c := newTestClient()
+	c.AllowRedirects(2, func(*url.URL) error { atomic.AddInt32(&checks, 1); return nil })
+	_, err := c.Get(context.Background(), srv.URL)
+	var re *RedirectError
+	if !errors.As(err, &re) || checks != 2 {
+		t.Fatalf("err=%v checks=%d", err, checks)
 	}
 }

@@ -122,7 +122,7 @@ func (c *Collector) Collect(ctx context.Context, target scope.ValidatedTarget) (
 	}
 	domain := target.Domain()
 	if domain == "" {
-		return nil, errors.New("doh: IP targets are not supported")
+		return nil, fmt.Errorf("doh: IP targets are not supported: %w", collectors.ErrUnsupportedTarget)
 	}
 	seen := map[string]struct{}{}
 	var errs []error

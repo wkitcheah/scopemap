@@ -1,6 +1,6 @@
 # scopemap User Guide
 
-`scopemap` maps an organization's external attack surface using **passive public records only**: Certificate Transparency logs (`crt.sh`) and DNS-over-HTTPS JSON lookups (`doh`). It sends no probes to the target or to anything it discovers. Use it only on assets you own or are explicitly authorized to assess.
+`scopemap` maps an organization's external attack surface using **passive public records only**: Certificate Transparency logs (`crt.sh`), DNS-over-HTTPS JSON lookups (`doh`) and public registration records (`rdap`). It sends no probes to the target or to anything it discovers. Use it only on assets you own or are explicitly authorized to assess.
 
 All examples use fictional names: `example.com`, `example.org`, and the RFC 5737 documentation block `203.0.113.0/24`.
 
@@ -16,8 +16,10 @@ All examples use fictional names: `example.com`, `example.org`, and the RFC 5737
 Requires **Go 1.22+**. `scopemap` has **zero third-party dependencies** (standard library only).
 
 ```sh
-go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.1.0
+go install github.com/wkitcheah/scopemap/cmd/scopemap@main
 ```
+
+The `rdap` collector and IP-target support described in this guide are newer than the `v0.1.0` tag, which has only `crt.sh` and `doh` (use `@v0.1.0` for that older behavior).
 
 The binary lands in `$(go env GOPATH)/bin` (or `$GOBIN`). If the repository is still private, Go needs to bypass the public module proxy and use your git credentials:
 
@@ -42,7 +44,7 @@ scopemap --scope <policy.json> --target <domain> [--json]
 | Flag | Meaning |
 |------|---------|
 | `--scope` | Scope policy file (required). |
-| `--target` | Domain to map (required). |
+| `--target` | Domain (or IP address) to map (required). |
 | `--json` | Print JSON instead of a table. |
 
 Results go to **stdout**; warnings and errors go to **stderr**, so `--json > out.json` always yields clean JSON.
@@ -105,7 +107,7 @@ The repository's `scope.example.json` also shows an IP range:
 | A test network | `203.0.113.0/24` | |
 | A network minus its upper half | `203.0.113.0/24` | `203.0.113.128/25` |
 
-> The current collectors query **domains**. IP and CIDR entries are validated and enforced, but an IP `--target` is reported as unsupported by each collector (exit `1`), so use a domain target.
+> **IP targets and netblocks.** With an IP `--target`, only `rdap` runs (`crt.sh` and `doh` are skipped). It reports a registered netblock only if an allowlisted range **fully contains** it and **no denylisted range overlaps** it at all. A registry allocation larger than your allowlisted range, or one that overlaps a denied range, is dropped. For example, with `scope.example.json` the registered `203.0.113.0/24` is dropped because it overlaps the denied `203.0.113.128/25`; with an allowlist of just `203.0.113.0/24` it is reported.
 
 ## 3. Running scans and reading output
 
@@ -114,25 +116,26 @@ scopemap --scope scope.json --target example.com
 ```
 
 ```
-SUBDOMAIN         SOURCE  FIRST SEEN  LAST SEEN
-api.example.com   crt.sh  2022-01-05  2025-11-02
-example.com       crt.sh  2023-03-01  2026-08-25
-example.com       doh     2026-12-11  2026-12-11
-mail.example.com  crt.sh  2021-11-11  2021-11-11
-mail.example.com  doh     2026-12-11  2026-12-11
-ns1.example.com   doh     2026-12-11  2026-12-11
-www.example.com   crt.sh  2023-03-01  2024-06-15
+ASSET             TYPE        SOURCE  FIRST SEEN  LAST SEEN
+api.example.com   host        crt.sh  2022-01-05  2025-11-02
+example.com       domain      rdap    1995-08-14  2026-01-16
+example.com       host        crt.sh  2023-03-01  2026-08-25
+example.com       host        doh     2026-12-11  2026-12-11
+mail.example.com  host        doh     2026-12-11  2026-12-11
+ns1.example.com   nameserver  rdap    1995-08-14  2026-01-16
+www.example.com   host        crt.sh  2023-03-01  2024-06-15
 ```
 
-(Illustrative values.) Rows are sorted by name, then source.
+(Illustrative values.) Rows are sorted by name, then type, then source.
 
 | Column | Meaning |
 |--------|---------|
-| `SUBDOMAIN` | The observed hostname, lowercase, no wildcard prefix. Can be the apex. |
-| `SOURCE` | Which passive source saw it. `crt.sh`: a name in a publicly logged certificate. `doh`: a name in the target's `NS`, `MX`, `CNAME` or SPF `TXT` records (or the target itself). |
-| `FIRST SEEN` / `LAST SEEN` | `crt.sh`: earliest and latest certificate-log timestamps for that name. `doh`: the time of the query (DNS has no history), so both dates are equal. |
+| `ASSET` | The observed hostname (lowercase, no wildcard prefix, can be the apex), or the CIDR of a netblock. |
+| `TYPE` | `host`: a plain hostname from `crt.sh` or `doh`. `domain`: the registered domain (`rdap`). `nameserver`: a nameserver listed in the domain's registration (`rdap`). `netblock`: an IP allocation (`rdap`, IP targets). |
+| `SOURCE` | Which passive source saw it. `crt.sh`: a name in a publicly logged certificate. `doh`: a name in the target's `NS`, `MX`, `CNAME` or SPF `TXT` records (or the target itself). `rdap`: the registry's record for the domain or IP. |
+| `FIRST SEEN` / `LAST SEEN` | `crt.sh`: earliest and latest certificate-log timestamps for that name. `doh`: the time of the query (DNS has no history), so both dates are equal. `rdap`: the registry's `registration` and `last changed` dates (a missing date falls back to the other, then to the query time). A missing date prints as `-`. |
 
-A name seen by both sources appears twice, once per source; see [section 5](#5-automation-and-inventory-diffing) for deduplicating. A wildcard certificate (`*.example.com`) is reported as its base name (`example.com`); the individual hosts behind it are not visible.
+A name seen by several sources appears once per source and type; see [section 5](#5-automation-and-inventory-diffing) for deduplicating. A wildcard certificate (`*.example.com`) is reported as its base name (`example.com`); the individual hosts behind it are not visible.
 
 ### JSON output
 
@@ -154,19 +157,59 @@ scopemap --scope scope.json --target example.com --json
 
 | Field | Meaning |
 |-------|---------|
-| `domain` | The validated target the asset was found under. |
-| `subdomain` | The observed hostname. |
-| `source` | `crt.sh` or `doh`. |
+| `domain` | The validated target (domain or IP) the asset was found under. |
+| `subdomain` | The observed hostname. Omitted for netblocks. |
+| `source` | `crt.sh`, `doh` or `rdap`. |
 | `first_seen`, `last_seen` | RFC 3339 timestamps in UTC. |
 
-No results is `[]` (JSON) or just the header row (table). A run takes seconds to tens of seconds because requests are deliberately rate-limited (about 5 s between `crt.sh` requests, 1 s between DoH requests) and the whole run is capped at 2 minutes.
+`rdap` results add optional fields that are omitted when empty, so `crt.sh` and `doh` records keep exactly the five fields above:
+
+| Optional field | Meaning |
+|----------------|---------|
+| `type` | `domain`, `nameserver` or `netblock` (absent means a plain host). |
+| `cidr` | The netblock prefix, e.g. `203.0.113.0/24`. |
+| `asn` | Origin AS numbers, when the registry provides them (an array of numbers). |
+| `handle` | The registry object handle. |
+| `registrar` | The registrar's organization name. Registrant and other contact details are never read. |
+| `status` | Registry status values, e.g. `client transfer prohibited`. |
+
+An IP target looks like this:
+
+```sh
+scopemap --scope scope.json --target 203.0.113.5
+```
+
+```
+ASSET           TYPE      SOURCE  FIRST SEEN  LAST SEEN
+203.0.113.0/24  netblock  rdap    2010-05-01  2024-03-04
+```
+
+with `crt.sh` and `doh` skipped on stderr (`note: collector crt.sh skipped: ctlogs: IP targets are not supported by CT log search: unsupported target type`). That is not a failure and does not change the exit code. Its JSON is:
+
+```json
+[
+  {
+    "domain": "203.0.113.5",
+    "source": "rdap",
+    "first_seen": "2010-05-01T00:00:00Z",
+    "last_seen": "2024-03-04T05:06:07Z",
+    "type": "netblock",
+    "cidr": "203.0.113.0/24",
+    "asn": [64496],
+    "handle": "NET-203-0-113-0-1",
+    "status": ["active"]
+  }
+]
+```
+
+No results is `[]` (JSON) or just the header row (table). A run takes seconds to tens of seconds because requests are deliberately rate-limited (about 5 s between `crt.sh` requests, 2 s between RDAP requests, 1 s between DoH requests) and the whole run is capped at 2 minutes.
 
 ## 4. Exit codes and partial failures
 
 | Code | Meaning |
 |------|---------|
 | `0` | Clean run (including a run that finds nothing), or `-h`. |
-| `1` | At least one collector failed. Results from collectors that worked (and any partial results) are **still printed**; the failure is a `warning:` on stderr. |
+| `1` | At least one collector failed. Results from collectors that worked (and any partial results) are **still printed**; the failure is a `warning:` on stderr. A collector that merely does not support the target (a `note: ... skipped` on stderr) is not a failure. |
 | `2` | Usage, policy or scope error: bad flags, a missing `--scope` or `--target`, an invalid policy, an invalid target, or a target outside the policy. **Nothing was queried.** |
 
 Keep partial results on `1`, abort on `2`:
@@ -195,11 +238,17 @@ On exit `1`, treat the result as **incomplete**: a missing name may just mean it
 
 These recipes use [`jq`](https://jqlang.github.io/jq/) and `comm` (which needs sorted input).
 
-Sorted, unique subdomains from a JSON run:
+Sorted, unique subdomains from a JSON run. Netblocks have no `subdomain`, so `// empty` skips them (a bare `.[].subdomain` would print `null`):
 
 ```sh
 scopemap --scope scope.json --target example.com --json > out.json
-jq -r '.[].subdomain' out.json | sort -u > current.txt
+jq -r '.[].subdomain // empty' out.json | sort -u > current.txt
+```
+
+For an IP target, list netblocks (and their origin ASNs) instead:
+
+```sh
+jq -r '.[] | select(.type == "netblock") | "\(.cidr) \(.asn // [] | join(","))"' out.json
 ```
 
 Diff against a saved baseline:
@@ -213,6 +262,8 @@ Filter by source:
 
 ```sh
 jq -r '.[] | select(.source == "doh") | .subdomain' out.json | sort -u       # DoH only
+jq -r '.[] | select(.type == "nameserver") | .subdomain' out.json | sort -u  # registered nameservers
+jq -r '.[] | select(.type == "domain") | .registrar' out.json                # registrar
 jq -r '.[] | select(.source == "crt.sh" and .last_seen >= "2024-01-01") | .subdomain' out.json | sort -u
 
 # names DoH saw that CT logs did not
@@ -226,12 +277,12 @@ Count per source:
 jq -r 'group_by(.source)[] | "\(.[0].source) \(length)"' out.json
 ```
 
-Only a clean run may replace the baseline (the `<(...)` process substitution above needs bash or zsh):
+Only a clean run may replace the baseline (the `<(...)` process substitution in the recipes above needs bash or zsh):
 
 ```sh
 scopemap --scope scope.json --target example.com --json > out.json 2> err.log; rc=$?
 if [ "$rc" -eq 0 ]; then
-  jq -r '.[].subdomain' out.json | sort -u > baseline.txt
+  jq -r '.[].subdomain // empty' out.json | sort -u > baseline.txt
 else
   echo "exit $rc: keeping previous baseline" >&2
 fi
@@ -251,13 +302,14 @@ fi
 | `invalid target: non-ASCII input; supply IDN names in punycode (xn--) form` | Convert the name to punycode. |
 | `--scope and --target are both required` | Pass both flags. |
 
-**`warning: collector crt.sh failed: ctlogs: upstream status 502` (or `429`), exit `1`.** `crt.sh` is a shared public service that is often overloaded or rate-limiting. `scopemap` already retries up to 3 times with exponential backoff (1 s, 2 s, 4 s, longer if the server sends `Retry-After`, capped at 30 s) and gives up after a 10-second request timeout. The `doh` results are still printed. Wait a few minutes and run again; do not loop on it. A `doh` failure looks like `warning: collector doh failed: doh NS: upstream status 429` (one line per failed record type).
+**`warning: collector crt.sh failed: ctlogs: upstream status 502` (or `429`), exit `1`.** `crt.sh` is a shared public service that is often overloaded or rate-limiting. `scopemap` already retries up to 3 times with exponential backoff (1 s, 2 s, 4 s, longer if the server sends `Retry-After`, capped at 30 s) and gives up after a 10-second request timeout. The `doh` results are still printed. Wait a few minutes and run again; do not loop on it. A `doh` failure looks like `warning: collector doh failed: doh NS: upstream status 429` (one line per failed record type) and an `rdap` failure like `warning: collector rdap failed: rdap: https://rdap.org: upstream status 503`. A refused or invalid RDAP redirect appears as `redirect refused: ...`; `rdap` follows its bootstrap service's redirects only to public https hosts that are not in scope (at most 3 hops) and never retries a refused one. RDAP answering `404` means "no record" and is not an error.
 
 **A host I know exists is missing.** Results are limited to what public records show, and by your policy:
 
 - `crt.sh` only lists names in **publicly trusted certificates that were logged to Certificate Transparency**. Hosts on internal or private CAs, self-signed certificates, or with no TLS certificate at all (for example an HTTP-only or mail-only host) never appear. Hosts behind a wildcard certificate show only as the wildcard's base name.
 - `doh` only reads the target's own `NS`, `MX`, `CNAME` and SPF `TXT` records; it does not enumerate subdomains.
+- `rdap` only knows **registered domains** and IP allocations, so a subdomain target such as `www.example.com` usually yields nothing from it, and nameservers on a third-party DNS provider are dropped by the policy.
 - Names outside the allowlist, in the denylist, or on third-party domains (such as a mail provider's MX host) are **dropped by design**. Internal hostnames in the denylist stay hidden even when a public record mentions them.
 - Names that are not plain hostnames (for example containing `_`) are dropped.
 
-**Zero results with exit `0`.** The domain may be new or have no logged certificates; the policy may filter everything out; or DNS answered `NXDOMAIN` (which `doh` treats as "no records", not an error). Check the policy first.
+**Zero results with exit `0`.** The domain may be new or have no logged certificates; the policy may filter everything out; or DNS answered `NXDOMAIN` and the registry had no record (both treated as "no records", not errors). For an IP target, remember a netblock larger than your allowlisted range is dropped. Check the policy first.

@@ -61,7 +61,7 @@ func (c *Collector) Collect(ctx context.Context, target scope.ValidatedTarget) (
 	}
 	domain := target.Domain()
 	if domain == "" {
-		return nil, errors.New("ctlogs: IP targets are not supported by CT log search")
+		return nil, fmt.Errorf("ctlogs: IP targets are not supported by CT log search: %w", collectors.ErrUnsupportedTarget)
 	}
 	q := url.Values{}
 	q.Set("q", "%."+domain)

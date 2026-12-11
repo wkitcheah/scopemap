@@ -2,6 +2,7 @@ package scope
 
 import (
 	"errors"
+	"net/netip"
 	"testing"
 )
 
@@ -160,5 +161,53 @@ func TestAmbiguousNumericTargetsRejected(t *testing.T) {
 		if _, err := NewValidatedTarget(raw, p); !errors.Is(err, ErrInvalidTarget) {
 			t.Errorf("%q: err=%v, want ErrInvalidTarget", raw, err)
 		}
+	}
+}
+
+func TestPrefixInScope(t *testing.T) {
+	pol := `{"allowlist":["203.0.113.0/24","198.51.100.7","2001:db8::/32","example.com"],"denylist":["203.0.113.128/25","2001:db8:dead::/48"]}`
+	tests := []struct {
+		pfx  string
+		want bool
+	}{
+		{"203.0.113.0/25", true},    // inside allow, below the denied half
+		{"203.0.113.0/24", false},   // overlaps the denied /25
+		{"203.0.113.128/25", false}, // exactly denied
+		{"203.0.113.200/32", false}, // inside denied
+		{"203.0.0.0/16", false},     // larger than the allowlisted /24
+		{"203.0.113.64/26", true},
+		{"198.51.100.7/32", true},  // single-IP allow rule covers only itself
+		{"198.51.100.6/31", false}, // wider than the allowed single IP
+		{"198.51.100.8/32", false},
+		{"2001:db8::/32", false}, // overlaps denied dead::/48
+		{"2001:db8:1::/48", true},
+		{"2001:db8:dead::/64", false},
+		{"2001:db8::/16", false}, // larger than allow
+		{"0.0.0.0/0", false},
+		{"::/0", false},
+		{"::ffff:203.0.113.0/121", true}, // mapped form of 203.0.113.0/25
+		{"::ffff:203.0.113.0/80", false}, // mapped prefix shorter than /96
+		{"10.0.0.0/8", false},
+	}
+	p := mustPolicy(t, pol)
+	for _, tc := range tests {
+		pfx := netip.MustParsePrefix(tc.pfx)
+		if got := p.PrefixInScope(pfx); got != tc.want {
+			t.Errorf("PrefixInScope(%s) = %v, want %v", tc.pfx, got, tc.want)
+		}
+	}
+	// Unmasked input is masked first; invalid / zero prefixes and unloaded policies fail closed.
+	if !p.PrefixInScope(netip.MustParsePrefix("203.0.113.77/26")) { // masks to .64/26
+		t.Error("unmasked prefix should be masked")
+	}
+	if p.PrefixInScope(netip.Prefix{}) {
+		t.Error("zero prefix in scope")
+	}
+	if (Policy{}).PrefixInScope(netip.MustParsePrefix("203.0.113.0/25")) {
+		t.Error("unloaded policy must reject")
+	}
+	// Domain rules never match prefixes.
+	if mustPolicy(t, `{"allowlist":["example.com","*.example.com"]}`).PrefixInScope(netip.MustParsePrefix("203.0.113.0/24")) {
+		t.Error("domain-only policy accepted a prefix")
 	}
 }

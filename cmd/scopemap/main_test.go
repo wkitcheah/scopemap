@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -197,7 +198,79 @@ func TestScopeErrorsNeverReachCollectors(t *testing.T) {
 	}
 }
 
-func TestDefaultCollectorsIncludeCTLogsAndDoH(t *testing.T) {
+type unsupported struct{}
+
+func (unsupported) Name() string { return "domain-only" }
+func (unsupported) Collect(context.Context, scope.ValidatedTarget) ([]model.Asset, error) {
+	return nil, fmt.Errorf("domain-only: nope: %w", collectors.ErrUnsupportedTarget)
+}
+
+type netblocks struct{}
+
+func (netblocks) Name() string { return "nb" }
+func (netblocks) Collect(_ context.Context, t scope.ValidatedTarget) ([]model.Asset, error) {
+	ts := time.Date(2024, 3, 4, 0, 0, 0, 0, time.UTC)
+	return []model.Asset{
+		{Domain: t.String(), Source: "nb", Type: model.TypeNetblock, CIDR: "203.0.113.0/24", Handle: "NET-1", ASN: []uint32{64496}, FirstSeen: ts, LastSeen: ts},
+		{Domain: t.String(), Subdomain: "a.example.com", Source: "nb", Type: model.TypeNameserver},
+	}, nil
+}
+
+// A collector that does not support the target kind is skipped with a note:
+// it must not turn a clean run into exit code 1.
+func TestUnsupportedTargetIsSkippedNotFailed(t *testing.T) {
+	pol := policyFile(t, `{"allowlist":["203.0.113.0/24"]}`)
+	var out, errb bytes.Buffer
+	code := run(context.Background(), []string{"--scope", pol, "--target", "203.0.113.5"}, &out, &errb,
+		func(scope.Policy) []collectors.Collector { return []collectors.Collector{unsupported{}, netblocks{}} })
+	if code != 0 {
+		t.Fatalf("code=%d stderr=%s", code, errb.String())
+	}
+	if !strings.Contains(errb.String(), "note: collector domain-only skipped") || strings.Contains(errb.String(), "warning") {
+		t.Errorf("stderr = %q", errb.String())
+	}
+	if !strings.Contains(out.String(), "203.0.113.0/24") {
+		t.Errorf("stdout = %q", out.String())
+	}
+}
+
+func TestNetblockOutputTableAndJSON(t *testing.T) {
+	pol := policyFile(t, `{"allowlist":["203.0.113.0/24","*.example.com"]}`)
+	build := func(scope.Policy) []collectors.Collector { return []collectors.Collector{netblocks{}} }
+
+	var out, errb bytes.Buffer
+	if code := run(context.Background(), []string{"--scope", pol, "--target", "203.0.113.5"}, &out, &errb, build); code != 0 {
+		t.Fatalf("code=%d %s", code, errb.String())
+	}
+	lines := strings.Split(strings.TrimSpace(out.String()), "\n")
+	if len(lines) != 3 || !strings.HasPrefix(lines[0], "ASSET") || !strings.Contains(lines[0], "TYPE") {
+		t.Fatalf("table = %q", out.String())
+	}
+	// Sorted by display name: "203.0.113.0/24" < "a.example.com"; empty dates show "-".
+	if !strings.Contains(lines[1], "203.0.113.0/24") || !strings.Contains(lines[1], "netblock") || !strings.Contains(lines[1], "2024-03-04") ||
+		!strings.Contains(lines[2], "a.example.com") || !strings.Contains(lines[2], "nameserver") || !strings.Contains(lines[2], "-") {
+		t.Fatalf("rows = %q", lines)
+	}
+
+	out.Reset()
+	run(context.Background(), []string{"--scope", pol, "--target", "203.0.113.5", "--json"}, &out, &errb, build)
+	var got []map[string]any
+	if err := json.Unmarshal(out.Bytes(), &got); err != nil || len(got) != 2 {
+		t.Fatalf("json: %v %s", err, out.String())
+	}
+	nb := got[0]
+	if nb["cidr"] != "203.0.113.0/24" || nb["handle"] != "NET-1" || nb["type"] != "netblock" || nb["domain"] != "203.0.113.5" {
+		t.Errorf("netblock json = %v", nb)
+	}
+	if asn, ok := nb["asn"].([]any); !ok || len(asn) != 1 || asn[0].(float64) != 64496 {
+		t.Errorf("asn = %v", nb["asn"])
+	}
+	if _, has := nb["subdomain"]; has {
+		t.Error("netblock JSON should omit empty subdomain")
+	}
+}
+
+func TestDefaultCollectorsIncludeAllPassiveSources(t *testing.T) {
 	p, err := scope.ParsePolicy([]byte(`{"allowlist":["example.com"]}`))
 	if err != nil {
 		t.Fatal(err)
@@ -206,7 +279,7 @@ func TestDefaultCollectorsIncludeCTLogsAndDoH(t *testing.T) {
 	for _, c := range defaultCollectors(p) {
 		got = append(got, c.Name())
 	}
-	if strings.Join(got, ",") != "crt.sh,doh" {
+	if strings.Join(got, ",") != "crt.sh,doh,rdap" {
 		t.Fatalf("collectors = %v", got)
 	}
 }

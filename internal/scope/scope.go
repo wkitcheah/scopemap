@@ -216,6 +216,32 @@ func (p Policy) InScope(raw string) bool {
 	return !p.denied(host, addr, isIP) && p.allowed(host, addr, isIP)
 }
 
+// PrefixInScope reports whether an entire netblock is in scope: some allowlist
+// IP/CIDR rule must fully contain it and no denylist IP/CIDR rule may overlap
+// it at all. Blocks larger than the allowlisted range, partially denylisted
+// blocks, zoned, invalid and short IPv4-mapped prefixes are all out of scope
+// (fail closed). Domain rules never apply to prefixes.
+func (p Policy) PrefixInScope(pfx netip.Prefix) bool {
+	if !p.loaded() || !pfx.IsValid() || pfx.Addr().Zone() != "" {
+		return false
+	}
+	if pfx.Addr().Is4In6() && pfx.Bits() < 96 {
+		return false
+	}
+	pfx = netip.PrefixFrom(pfx.Addr().Unmap(), unmapBits(pfx)).Masked()
+	for _, r := range p.deny {
+		if (r.kind == kindIP || r.kind == kindCIDR) && r.prefix.Overlaps(pfx) {
+			return false
+		}
+	}
+	for _, r := range p.allow {
+		if (r.kind == kindIP || r.kind == kindCIDR) && r.prefix.Bits() <= pfx.Bits() && r.prefix.Contains(pfx.Addr()) {
+			return true
+		}
+	}
+	return false
+}
+
 // ValidatedTarget is a target that has passed the scope policy. Its fields are
 // unexported, so the only way to get a non-zero value is NewValidatedTarget.
 type ValidatedTarget struct {

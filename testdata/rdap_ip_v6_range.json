@@ -1,0 +1,8 @@
+{
+  "objectClassName": "ip network",
+  "handle": "NET6-2001-DB8",
+  "startAddress": "2001:db8::",
+  "endAddress": "2001:db8:ffff:ffff:ffff:ffff:ffff:ffff",
+  "ipVersion": "v6",
+  "events": [{"eventAction": "last changed", "eventDate": "2022-02-02T02:02:02Z"}]
+}

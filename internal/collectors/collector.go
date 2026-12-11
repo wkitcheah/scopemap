@@ -5,6 +5,7 @@ package collectors
 
 import (
 	"context"
+	"errors"
 
 	"github.com/wkitcheah/scopemap/internal/model"
 	"github.com/wkitcheah/scopemap/internal/scope"
@@ -18,3 +19,8 @@ type Collector interface {
 	Name() string
 	Collect(ctx context.Context, target scope.ValidatedTarget) ([]model.Asset, error)
 }
+
+// ErrUnsupportedTarget is wrapped by a collector's error when it cannot handle
+// the target's kind (e.g. an IP target for a domain-only source). The CLI
+// treats it as "skipped", not as a failure.
+var ErrUnsupportedTarget = errors.New("unsupported target type")
