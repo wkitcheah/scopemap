@@ -16,10 +16,10 @@ All examples use fictional names: `example.com`, `example.org`, and the RFC 5737
 Requires **Go 1.22+**. `scopemap` has **zero third-party dependencies** (standard library only).
 
 ```sh
-go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.3.0
+go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.3.1
 ```
 
-`v0.3.0` has all four sources described in this guide (`crt.sh`, `certspotter`, `doh`, `rdap`). Earlier releases have fewer: `v0.2.0` lacks `certspotter`, and `v0.1.0` has only `crt.sh` and `doh` and no IP-target support.
+`v0.3.1` has all four sources described in this guide (`crt.sh`, `certspotter`, `doh`, `rdap`) and the `--timeout` flag. Earlier releases have less: `v0.3.0` lacks `--timeout` (its overall limit is fixed at 2 minutes), `v0.2.0` lacks `certspotter`, and `v0.1.0` has only `crt.sh` and `doh` and no IP-target support.
 
 The binary lands in `$(go env GOPATH)/bin` (or `$GOBIN`).
 
