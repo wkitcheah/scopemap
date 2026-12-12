@@ -25,6 +25,7 @@ Requires Go 1.22+. No third-party dependencies.
 |------|-------------|
 | `--scope` | Path to the scope policy JSON (required). |
 | `--target` | Domain to map (required). URLs, uppercase, ports and trailing dots are canonicalized. |
+| `--timeout` | Overall time limit for the whole run (default `5m`, max `30m`), e.g. `90s` or `10m`. Each upstream request keeps its own 10s limit. |
 | `--json` | Emit JSON assets (`domain`, `subdomain`, `source`, `first_seen`, `last_seen`, plus optional `type`, `cidr`, `asn`, `handle`, `registrar`, `status` for RDAP results). |
 
 Exit codes: `0` clean run, `1` partial failure (a collector errored; results from the others, and any partial results, are still printed), `2` usage, policy or scope error (nothing is queried).

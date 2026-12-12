@@ -103,6 +103,11 @@ func TestExitCodes(t *testing.T) {
 		{"invalid target is 2", []string{"--scope", good, "--target", "exa mple.com"}, nil, 2, 0, "", "invalid target"},
 		{"denylisted target is 2", []string{"--scope", good, "--target", "admin.example.com"}, nil, 2, 0, "", "denylist"},
 		{"out-of-scope is 2", []string{"--scope", good, "--target", "evil-example.com"}, nil, 2, 0, "", "out of scope"},
+		{"--timeout 0 is 2", []string{"--scope", good, "--target", "example.com", "--timeout", "0s"}, nil, 2, 0, "", "--timeout"},
+		{"--timeout negative is 2", []string{"--scope", good, "--target", "example.com", "--timeout", "-5s"}, nil, 2, 0, "", "--timeout"},
+		{"--timeout above max is 2", []string{"--scope", good, "--target", "example.com", "--timeout", "31m"}, nil, 2, 0, "", "--timeout"},
+		{"--timeout not a duration is 2", []string{"--scope", good, "--target", "example.com", "--timeout", "soon"}, nil, 2, 0, "", "timeout"},
+		{"--timeout valid is accepted", []string{"--scope", good, "--target", "example.com", "--timeout", "90s"}, []error{nil}, 0, 1, "a.example.com", ""},
 		{"all collectors fail is 1", []string{"--scope", good, "--target", "example.com"}, []error{errors.New("x"), errors.New("y")}, 1, 2, "", "failed"},
 		{"partial failure is 1 but keeps results", []string{"--scope", good, "--target", "example.com"}, []error{nil, errors.New("y")}, 1, 2, "a.example.com", "failed"},
 	}
@@ -293,5 +298,33 @@ func TestJSONOutputIsValid(t *testing.T) {
 	var assets []model.Asset
 	if err := json.Unmarshal(out.Bytes(), &assets); err != nil || len(assets) != 2 || assets[0].Subdomain != "a.example.com" {
 		t.Fatalf("err=%v assets=%+v", err, assets)
+	}
+}
+
+type blocker struct{}
+
+func (blocker) Name() string { return "blocker" }
+func (blocker) Collect(ctx context.Context, _ scope.ValidatedTarget) ([]model.Asset, error) {
+	<-ctx.Done()
+	return nil, ctx.Err()
+}
+
+// --timeout bounds the whole run: a collector that never finishes is cut
+// off, reported as a failure (exit 1), and the run still terminates.
+func TestTimeoutFlagBoundsTheRun(t *testing.T) {
+	good := policyFile(t, `{"allowlist":["example.com","*.example.com"]}`)
+	var out, errb bytes.Buffer
+	done := make(chan int, 1)
+	go func() {
+		done <- run(context.Background(), []string{"--scope", good, "--target", "example.com", "--timeout", "100ms"}, &out, &errb,
+			func(scope.Policy) []collectors.Collector { return []collectors.Collector{blocker{}} })
+	}()
+	select {
+	case code := <-done:
+		if code != 1 || !strings.Contains(errb.String(), "failed") {
+			t.Fatalf("code=%d stderr=%s", code, errb.String())
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("run did not honour --timeout")
 	}
 }

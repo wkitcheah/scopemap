@@ -25,6 +25,11 @@ import (
 	"github.com/wkitcheah/scopemap/internal/scope"
 )
 
+const (
+	defaultRunTimeout = 5 * time.Minute
+	maxRunTimeout     = 30 * time.Minute
+)
+
 func defaultCollectors(p scope.Policy) []collectors.Collector {
 	return []collectors.Collector{ctlogs.New(p), certspotter.New(p), doh.New(p), rdap.New(p)}
 }
@@ -41,9 +46,10 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 	scopePath := fs.String("scope", "", "path to scope policy JSON (required)")
 	target := fs.String("target", "", "target domain to map (required)")
 	asJSON := fs.Bool("json", false, "emit JSON instead of a table")
+	runTimeout := fs.Duration("timeout", defaultRunTimeout, "overall time limit for the whole run, e.g. 90s or 10m (max 30m; each upstream request still has its own 10s limit)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "scopemap: passive-only attack surface discovery (no probes are sent to targets).")
-		fmt.Fprintln(stderr, "Only use on assets you are authorized to assess.\n\nUsage: scopemap --scope <policy.json> --target <domain> [--json]")
+		fmt.Fprintln(stderr, "Only use on assets you are authorized to assess.\n\nUsage: scopemap --scope <policy.json> --target <domain> [--json] [--timeout 5m]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -58,6 +64,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		return 2
 	}
 
+	if *runTimeout <= 0 || *runTimeout > maxRunTimeout {
+		fmt.Fprintf(stderr, "error: --timeout must be greater than 0 and at most %s\n", maxRunTimeout)
+		return 2
+	}
+
 	policy, err := scope.LoadPolicy(*scopePath)
 	if err != nil {
 		fmt.Fprintln(stderr, "error:", err)
@@ -69,7 +80,7 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		return 2
 	}
 
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	ctx, cancel := context.WithTimeout(ctx, *runTimeout)
 	defer cancel()
 
 	assets := []model.Asset{}

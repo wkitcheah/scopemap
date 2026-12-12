@@ -21,11 +21,7 @@ go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.3.0
 
 `v0.3.0` has all four sources described in this guide (`crt.sh`, `certspotter`, `doh`, `rdap`). Earlier releases have fewer: `v0.2.0` lacks `certspotter`, and `v0.1.0` has only `crt.sh` and `doh` and no IP-target support.
 
-The binary lands in `$(go env GOPATH)/bin` (or `$GOBIN`). If the repository is still private, Go needs to bypass the public module proxy and use your git credentials:
-
-```sh
-export GOPRIVATE=github.com/wkitcheah/scopemap
-```
+The binary lands in `$(go env GOPATH)/bin` (or `$GOBIN`).
 
 Or build from a checkout:
 
@@ -38,7 +34,7 @@ go build -o scopemap ./cmd/scopemap
 Usage:
 
 ```
-scopemap --scope <policy.json> --target <domain> [--json]
+scopemap --scope <policy.json> --target <domain> [--json] [--timeout 5m]
 ```
 
 | Flag | Meaning |
@@ -46,6 +42,7 @@ scopemap --scope <policy.json> --target <domain> [--json]
 | `--scope` | Scope policy file (required). |
 | `--target` | Domain (or IP address) to map (required). |
 | `--json` | Print JSON instead of a table. |
+| `--timeout` | Overall time limit for the whole run (default `5m`, maximum `30m`), for example `90s` or `10m`. Each upstream request still has its own 10-second limit. A value of `0`, a negative value or one above `30m` is a usage error (exit `2`). |
 
 Results go to **stdout**; warnings and errors go to **stderr**, so `--json > out.json` always yields clean JSON.
 
@@ -205,7 +202,7 @@ with `crt.sh`, `certspotter` and `doh` skipped on stderr (for example `note: col
 ]
 ```
 
-No results is `[]` (JSON) or just the header row (table). A run takes seconds to tens of seconds because requests are deliberately rate-limited (about 5 s between `crt.sh` requests, 3 s between Cert Spotter requests, 2 s between RDAP requests, 1 s between DoH requests) and the whole run is capped at 2 minutes.
+No results is `[]` (JSON) or just the header row (table). A run takes seconds to tens of seconds because requests are deliberately rate-limited (about 5 s between `crt.sh` requests, 3 s between Cert Spotter requests, 2 s between RDAP requests, 1 s between DoH requests) and the whole run is capped at 5 minutes by default (change it with `--timeout`). If the cap is reached, collectors that had not finished report a warning, the exit code is `1`, and whatever was found is still printed.
 
 ### Optional: Cert Spotter API token
 
