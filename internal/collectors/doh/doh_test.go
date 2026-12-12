@@ -91,7 +91,7 @@ func TestCollectFixtures(t *testing.T) {
 	if got := strings.Join(types, ","); got != "NS,MX,CNAME,TXT" {
 		t.Errorf("query types = %s", got)
 	}
-	if ua != "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)" || accept != "application/dns-json" || qname != "example.com" || path != "/dns-query" {
+	if ua != collectors.UserAgent || accept != "application/dns-json" || qname != "example.com" || path != "/dns-query" {
 		t.Errorf("ua=%q accept=%q name=%q path=%q", ua, accept, qname, path)
 	}
 	var got []string

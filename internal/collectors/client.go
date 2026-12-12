@@ -7,21 +7,51 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"runtime/debug"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
 )
 
+// UserAgent is sent on every upstream request: "scopemap/<version> (+url)".
+// The version is read from the build info (the module version for
+// `go install ...@vX.Y.Z`, "dev" for a local build), never from user input.
+var UserAgent = userAgentFor(buildVersion())
+
 const (
-	// UserAgent is sent on every upstream request.
-	UserAgent = "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)"
+	uaProject = "https://github.com/wkitcheah/scopemap"
 	// MaxTimeout is the hard ceiling on a single upstream request.
 	MaxTimeout = 10 * time.Second
 
 	maxBody       = 64 << 20 // 64 MiB
 	maxRetryAfter = 30 * time.Second
 )
+
+func buildVersion() string {
+	if info, ok := debug.ReadBuildInfo(); ok {
+		return info.Main.Version
+	}
+	return ""
+}
+
+// userAgentFor builds the User-Agent for a module version string such as
+// "v0.3.0", "(devel)" or "". Anything outside [A-Za-z0-9.+-] makes the
+// version "dev", so the header can never carry spaces or control characters.
+func userAgentFor(version string) string {
+	v := strings.TrimPrefix(version, "v")
+	if v == "" || len(v) > 64 {
+		v = "dev"
+	}
+	for _, r := range v {
+		ok := r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r == '.' || r == '+' || r == '-'
+		if !ok {
+			v = "dev"
+			break
+		}
+	}
+	return "scopemap/" + v + " (+" + uaProject + ")"
+}
 
 // StatusError is returned for a non-200 upstream response.
 type StatusError struct{ Code int }

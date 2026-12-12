@@ -73,7 +73,7 @@ scopemap only connects to the upstream APIs above (crt.sh, Cert Spotter, the DoH
 ## Safety design
 
 - `scope.ValidatedTarget` has unexported fields and can only be built by `scope.NewValidatedTarget`; every collector accepts only that type, never a raw string.
-- Upstream requests: 10s hard timeout, `User-Agent: scopemap/0.1 (+https://github.com/wkitcheah/scopemap)`, per-provider rate limiting, exponential backoff (honouring `Retry-After`), no redirect following.
+- Upstream requests: 10s hard timeout, `User-Agent: scopemap/<version> (+https://github.com/wkitcheah/scopemap)` (the version comes from the build info: the release version for `go install ...@vX.Y.Z`, `dev` for a local build), per-provider rate limiting, exponential backoff (honouring `Retry-After`), no redirect following.
 - A test (`internal/collectors/passive_test.go`) fails the build if raw-socket or DNS-resolution APIs appear in non-test code.
 
 ## Layout

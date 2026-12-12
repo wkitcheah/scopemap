@@ -9,7 +9,7 @@ The rules below are non-negotiable. Do not weaken them, work around them, or add
 - The only hosts the program may contact are the fixed upstream OSINT API endpoints of each collector (the DoH, RDAP and Cert Spotter base URLs are operator-configured, https-only, never derived from discovered data).
 - Redirects are never followed, with ONE narrow exception: the RDAP collector follows its bootstrap service's redirects to the authoritative registry/RIR, opted in via `Client.AllowRedirects` with: https on port 443 only, at most 3 hops, public-looking DNS hostnames only (no IP literals, single-label/internal TLDs), and never an in-scope host or the target itself. `ctlogs` and `doh` must keep redirects blocked.
 - Never print, log, or put API tokens/secrets in errors, warnings, or output. Credentials come only from the environment, are sent only to the collector's own https API, and are never forwarded on redirects.
-- Every upstream call must have: a timeout <= 10s, the header `User-Agent: scopemap/0.1 (+https://github.com/wkitcheah/scopemap)`, per-provider rate limiting, and exponential backoff on retries (honour `Retry-After`).
+- Every upstream call must have: a timeout <= 10s, the header `User-Agent: scopemap/<version> (+https://github.com/wkitcheah/scopemap)` (`<version>` is read from the build info, `dev` when unavailable; never hard-code it), per-provider rate limiting, and exponential backoff on retries (honour `Retry-After`).
 
 ## 2. Compile-time scope guardrail (`internal/scope`)
 - `scope.ValidatedTarget` has unexported fields; it cannot be constructed outside `internal/scope`.

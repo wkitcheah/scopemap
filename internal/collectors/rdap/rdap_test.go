@@ -87,7 +87,7 @@ func TestCollectDomain(t *testing.T) {
 		t.Fatal(err)
 	}
 	if path != "/domain/example.com" || accept != "application/rdap+json, application/json" ||
-		ua != "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)" {
+		ua != collectors.UserAgent {
 		t.Errorf("path=%q accept=%q ua=%q", path, accept, ua)
 	}
 	// Domain + ns1 + ns2 kept; awsdns (third party), admin (denylist) and *.internal (denylist) dropped.

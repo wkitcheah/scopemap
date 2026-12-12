@@ -112,7 +112,7 @@ func TestCollectPaginatedFixtures(t *testing.T) {
 	if path != "/v1/issuances" || domain != "example.com" || incl != "true" || expand != "dns_names" {
 		t.Errorf("path=%q domain=%q include_subdomains=%q expand=%q", path, domain, incl, expand)
 	}
-	if ua != "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)" || accept != "application/json" {
+	if ua != collectors.UserAgent || accept != "application/json" {
 		t.Errorf("ua=%q accept=%q", ua, accept)
 	}
 	if authz != "" {
@@ -490,7 +490,7 @@ func TestTokenSentAsBearerAndNeverLeaked(t *testing.T) {
 	if gotAuth != "Bearer "+secret {
 		t.Errorf("Authorization = %q", gotAuth)
 	}
-	if gotUA != "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)" {
+	if gotUA != collectors.UserAgent {
 		t.Errorf("User-Agent overridden: %q", gotUA)
 	}
 	if err == nil || len(assets) != 0 || calls != 4 {

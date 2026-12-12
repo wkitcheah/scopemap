@@ -98,7 +98,7 @@ func TestBackoffDoublesAndSendsHeaders(t *testing.T) {
 			t.Errorf("gap %d = %v, want >= %vms", i, gap, min)
 		}
 	}
-	if ua != "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)" || accept == "" {
+	if ua != UserAgent || accept == "" {
 		t.Errorf("ua=%q accept=%q", ua, accept)
 	}
 }
@@ -250,5 +250,25 @@ func TestErrorsNeverContainHeaderValues(t *testing.T) {
 	_, err = newTestClient().GetWith(context.Background(), srv.URL, "application/json", http.Header{"Authorization": {"Bearer s3cret"}})
 	if err == nil || strings.Contains(err.Error(), "s3cret") {
 		t.Fatalf("transport err = %v", err)
+	}
+}
+
+func TestUserAgentFormat(t *testing.T) {
+	tests := []struct{ in, want string }{
+		{"v0.3.0", "scopemap/0.3.0 (+https://github.com/wkitcheah/scopemap)"},
+		{"v0.3.1-0.20261212010203-abcdef123456+dirty", "scopemap/0.3.1-0.20261212010203-abcdef123456+dirty (+https://github.com/wkitcheah/scopemap)"},
+		{"(devel)", "scopemap/dev (+https://github.com/wkitcheah/scopemap)"},
+		{"", "scopemap/dev (+https://github.com/wkitcheah/scopemap)"},
+		{"v1.0 evil\r\nX-Injected: 1", "scopemap/dev (+https://github.com/wkitcheah/scopemap)"},
+		{strings.Repeat("1", 65), "scopemap/dev (+https://github.com/wkitcheah/scopemap)"},
+	}
+	for _, tc := range tests {
+		if got := userAgentFor(tc.in); got != tc.want {
+			t.Errorf("userAgentFor(%q) = %q, want %q", tc.in, got, tc.want)
+		}
+	}
+	// The live value always has the required shape, whatever the build.
+	if !strings.HasPrefix(UserAgent, "scopemap/") || !strings.HasSuffix(UserAgent, " (+https://github.com/wkitcheah/scopemap)") || strings.ContainsAny(UserAgent, "\r\n") {
+		t.Errorf("UserAgent = %q", UserAgent)
 	}
 }

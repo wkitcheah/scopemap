@@ -54,7 +54,7 @@ func TestCollectFixture(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if gotUA != "scopemap/0.1 (+https://github.com/wkitcheah/scopemap)" {
+	if gotUA != collectors.UserAgent {
 		t.Errorf("User-Agent = %q", gotUA)
 	}
 	if gotQ != "%.example.com" || gotOut != "json" {
