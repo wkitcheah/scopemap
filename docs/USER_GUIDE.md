@@ -34,7 +34,7 @@ go build -o scopemap ./cmd/scopemap
 Usage:
 
 ```
-scopemap --scope <policy.json> --target <domain> [--json] [--timeout 5m]
+scopemap --scope <policy.json> --target <domain> [--json] [--dedupe] [--timeout 5m]
 ```
 
 | Flag | Meaning |
@@ -42,6 +42,7 @@ scopemap --scope <policy.json> --target <domain> [--json] [--timeout 5m]
 | `--scope` | Scope policy file (required). |
 | `--target` | Domain (or IP address) to map (required). |
 | `--json` | Print JSON instead of a table. |
+| `--dedupe` | Merge records for the same name and type from different sources into one row (see [section 3](#merging-sources-with---dedupe)). Off by default. |
 | `--timeout` | Overall time limit for the whole run (default `5m`, maximum `30m`), for example `90s` or `10m`. Each upstream request still has its own 10-second limit. A value of `0`, a negative value or one above `30m` is a usage error (exit `2`). |
 
 Results go to **stdout**; warnings and errors go to **stderr**, so `--json > out.json` always yields clean JSON.
@@ -135,7 +136,31 @@ www.example.com   host        crt.sh       2023-03-01  2024-06-15
 | `SOURCE` | Which passive source saw it. `crt.sh`: a name in a publicly logged certificate (including expired ones). `certspotter`: a name in an unexpired public certificate issuance, from SSLMate's Cert Spotter. `doh`: a name in the target's `NS`, `MX`, `CNAME` or SPF `TXT` records (or the target itself). `rdap`: the registry's record for the domain or IP. |
 | `FIRST SEEN` / `LAST SEEN` | `crt.sh`: earliest and latest certificate-log timestamps for that name. `certspotter`: the earliest and latest issuance (`not_before`) dates of the certificates naming it; expiry dates are not reported. `doh`: the time of the query (DNS has no history), so both dates are equal. `rdap`: the registry's `registration` and `last changed` dates (a missing date falls back to the other, then to the query time). A missing date prints as `-`. |
 
-A name seen by several sources appears once per source and type; see [section 5](#5-automation-and-inventory-diffing) for deduplicating. A wildcard certificate (`*.example.com`) is reported as its base name (`example.com`); the individual hosts behind it are not visible.
+By default a name seen by several sources appears once per source and type; use `--dedupe` ([below](#merging-sources-with---dedupe)) to merge them, or see [section 5](#5-automation-and-inventory-diffing) for deduplicating with `jq`. A wildcard certificate (`*.example.com`) is reported as its base name (`example.com`); the individual hosts behind it are not visible.
+
+### Merging sources with `--dedupe`
+
+`--dedupe` merges rows that describe the same asset (same `ASSET` and `TYPE`) into one:
+
+```sh
+scopemap --scope scope.json --target example.com --dedupe
+```
+
+```
+ASSET            TYPE    SOURCE                  FIRST SEEN  LAST SEEN
+api.example.com  host    certspotter,crt.sh      2022-01-05  2025-11-02
+example.com      domain  rdap                    1995-08-14  2026-01-16
+example.com      host    certspotter,crt.sh,doh  2023-03-01  2026-12-11
+www.example.com  host    certspotter,crt.sh      2023-03-01  2025-06-01
+```
+
+(Illustrative values.) In a merged row:
+
+- `SOURCE` (`source` in JSON) is the sorted, comma-separated list of every source that saw it, so you can still tell that a name came from only one source.
+- `FIRST SEEN` is the earliest and `LAST SEEN` the latest date across those sources. Remember that the sources mean different things by these dates (for example `doh` dates are the query time), so treat a merged range as "somewhere in this window", not as an exact history.
+- Optional fields (`asn`, `status`, `handle`, `registrar`, `cidr`) are combined.
+
+Because `source` can now hold several names, an exact filter such as `.source == "doh"` no longer matches merged rows. Use `.source | split(",") | index("doh")` to test for one source. Without `--dedupe` nothing changes: one row per source, and every recipe in this guide works as written.
 
 ### JSON output
 

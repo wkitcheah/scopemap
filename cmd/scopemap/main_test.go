@@ -328,3 +328,43 @@ func TestTimeoutFlagBoundsTheRun(t *testing.T) {
 		t.Fatal("run did not honour --timeout")
 	}
 }
+
+type dupes struct{ name string }
+
+func (d dupes) Name() string { return d.name }
+func (d dupes) Collect(_ context.Context, t scope.ValidatedTarget) ([]model.Asset, error) {
+	return []model.Asset{{Domain: t.Domain(), Subdomain: "www." + t.Domain(), Source: d.name,
+		FirstSeen: time.Date(2024, 1, 1, 0, 0, 0, 0, time.UTC), LastSeen: time.Date(2025, 1, 1, 0, 0, 0, 0, time.UTC)}}, nil
+}
+
+func TestDedupeFlag(t *testing.T) {
+	good := policyFile(t, `{"allowlist":["example.com","*.example.com"]}`)
+	build := func(scope.Policy) []collectors.Collector {
+		return []collectors.Collector{dupes{name: "crt.sh"}, dupes{name: "certspotter"}}
+	}
+	run2 := func(args ...string) (int, string) {
+		var out, errb bytes.Buffer
+		code := run(context.Background(), append([]string{"--scope", good, "--target", "example.com"}, args...), &out, &errb, build)
+		return code, out.String()
+	}
+
+	code, out := run2("--json")
+	var plain []model.Asset
+	if err := json.Unmarshal([]byte(out), &plain); err != nil || code != 0 || len(plain) != 2 {
+		t.Fatalf("default must keep one row per source: code=%d err=%v out=%s", code, err, out)
+	}
+
+	code, out = run2("--json", "--dedupe")
+	var merged []model.Asset
+	if err := json.Unmarshal([]byte(out), &merged); err != nil || code != 0 {
+		t.Fatalf("code=%d err=%v out=%s", code, err, out)
+	}
+	if len(merged) != 1 || merged[0].Source != "certspotter,crt.sh" || merged[0].Subdomain != "www.example.com" {
+		t.Fatalf("merged = %+v", merged)
+	}
+
+	code, out = run2("--dedupe")
+	if code != 0 || strings.Count(out, "www.example.com") != 1 || !strings.Contains(out, "certspotter,crt.sh") {
+		t.Fatalf("table: code=%d out=%s", code, out)
+	}
+}

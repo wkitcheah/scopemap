@@ -46,10 +46,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 	scopePath := fs.String("scope", "", "path to scope policy JSON (required)")
 	target := fs.String("target", "", "target domain to map (required)")
 	asJSON := fs.Bool("json", false, "emit JSON instead of a table")
+	dedupe := fs.Bool("dedupe", false, "merge records for the same name and type from different sources into one row (source becomes a comma-separated list)")
 	runTimeout := fs.Duration("timeout", defaultRunTimeout, "overall time limit for the whole run, e.g. 90s or 10m (max 30m; each upstream request still has its own 10s limit)")
 	fs.Usage = func() {
 		fmt.Fprintln(stderr, "scopemap: passive-only attack surface discovery (no probes are sent to targets).")
-		fmt.Fprintln(stderr, "Only use on assets you are authorized to assess.\n\nUsage: scopemap --scope <policy.json> --target <domain> [--json] [--timeout 5m]")
+		fmt.Fprintln(stderr, "Only use on assets you are authorized to assess.\n\nUsage: scopemap --scope <policy.json> --target <domain> [--json] [--dedupe] [--timeout 5m]")
 		fs.PrintDefaults()
 	}
 	if err := fs.Parse(args); err != nil {
@@ -98,6 +99,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, build fun
 		// Keep whatever a collector returned, even alongside an error
 		// (a collector may succeed for some queries and fail for others).
 		assets = append(assets, got...)
+	}
+	if *dedupe {
+		assets = model.Dedupe(assets)
 	}
 	sort.SliceStable(assets, func(i, j int) bool {
 		a, b := assets[i], assets[j]

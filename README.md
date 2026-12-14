@@ -25,6 +25,7 @@ Requires Go 1.22+. No third-party dependencies.
 |------|-------------|
 | `--scope` | Path to the scope policy JSON (required). |
 | `--target` | Domain to map (required). URLs, uppercase, ports and trailing dots are canonicalized. |
+| `--dedupe` | Merge records for the same name and type found by several sources into one row. `source` becomes a comma-separated list (`certspotter,crt.sh,doh`), `first_seen` the earliest and `last_seen` the latest date. Off by default, so each source's findings stay visible. |
 | `--timeout` | Overall time limit for the whole run (default `5m`, max `30m`), e.g. `90s` or `10m`. Each upstream request keeps its own 10s limit. |
 | `--json` | Emit JSON assets (`domain`, `subdomain`, `source`, `first_seen`, `last_seen`, plus optional `type`, `cidr`, `asn`, `handle`, `registrar`, `status` for RDAP results). |
 
