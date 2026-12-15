@@ -4,6 +4,7 @@
 
 All examples use fictional names: `example.com`, `example.org`, and the RFC 5737 documentation block `203.0.113.0/24`.
 
+- [Quick start: your first scan, step by step](#quick-start-your-first-scan-step-by-step)
 - [1. Installation](#1-installation)
 - [2. Designing a scope policy](#2-designing-a-scope-policy)
 - [3. Running scans and reading output](#3-running-scans-and-reading-output)
@@ -11,7 +12,169 @@ All examples use fictional names: `example.com`, `example.org`, and the RFC 5737
 - [5. Automation and inventory diffing](#5-automation-and-inventory-diffing)
 - [6. Troubleshooting](#6-troubleshooting)
 
+## Quick start: your first scan, step by step
+
+This walkthrough is for people who have never used a command line tool. It takes about 15 minutes. You do not need to know how to program. It uses the fictional domain **`example.com`** (reserved for documentation, so no real organization owns it). When you scan for real, replace it with a domain you own or are authorized to assess.
+
+> **Before you start: permission.** `scopemap` only reads public records and never contacts the target, but you must still only assess domains you own or have written permission to assess, for example a request or scope statement from the owner. The scope file you create in step 5 records *what* you chose to scan; it does not prove you are allowed to.
+
+### Step 1. Open a terminal
+
+A terminal is a window where you type commands.
+
+- **macOS:** press `Cmd + Space`, type `Terminal`, press Enter.
+- **Windows:** open the Start menu, type `PowerShell`, press Enter.
+- **Linux:** open your distribution's Terminal application.
+
+Everything in a grey box below is typed into this window, then Enter. Do not type the `$` or `>` that some tools show at the start of a line.
+
+### Step 2. Install Go
+
+`scopemap` is written in Go. You install Go once.
+
+1. Go to <https://go.dev/dl/> and download the installer for your system.
+2. Run the installer and accept the defaults.
+3. **Close the terminal and open a new one** (this lets it find Go).
+4. Check it worked:
+
+```sh
+go version
+```
+
+You should see something like `go version go1.23.4 darwin/arm64`. The number after `go` must be **1.22 or higher**. If you see "command not found" or "not recognized", close and reopen the terminal, then try again; if it still fails, rerun the installer.
+
+### Step 3. Install scopemap
+
+```sh
+go install github.com/wkitcheah/scopemap/cmd/scopemap@v0.3.2
+```
+
+The first run downloads the program and builds it, which can take a minute. Nothing is printed when it succeeds. (There is no ready-made download yet; Go builds it for you from the public source code.)
+
+### Step 4. Check that your computer can find it
+
+```sh
+scopemap -h
+```
+
+You should see a short help text starting with `scopemap: passive-only attack surface discovery`. If instead you see **"command not found"** (macOS/Linux) or **"not recognized"** (Windows), the program was installed but your terminal does not look in that folder yet. Fix it for the current window:
+
+- **macOS / Linux:**
+
+```sh
+export PATH="$PATH:$(go env GOPATH)/bin"
+```
+
+- **Windows (PowerShell):**
+
+```sh
+$env:Path += ";$env:USERPROFILE\go\bin"
+```
+
+Then run `scopemap -h` again. To make this permanent, add the folder to your PATH: on macOS and Linux add the `export` line to `~/.zshrc` (or `~/.bashrc`); on Windows search for "Edit the system environment variables" and add `%USERPROFILE%\go\bin` to your user `Path`. You can also skip this by running the program by its full path, `$(go env GOPATH)/bin/scopemap` (macOS/Linux) or `$env:USERPROFILE\go\bin\scopemap` (Windows).
+
+### Step 5. Create a folder and a scope file
+
+The scope file is the safety fence. `scopemap` will only look at names this file allows.
+
+1. Make a working folder and move into it:
+
+```sh
+mkdir scopemap-demo
+cd scopemap-demo
+```
+
+2. Create a plain text file named `scope.demo.json` in that folder, with exactly this content. Use a plain text editor: **Notepad** on Windows, **TextEdit** on macOS (choose *Format > Make Plain Text* first), or any code editor. Make sure the file name does not end in `.txt`.
+
+```json
+{
+  "allowlist": ["example.com", "*.example.com"],
+  "denylist": []
+}
+```
+
+What it says, in plain words:
+
+| Line | Meaning |
+|------|---------|
+| `"example.com"` | The main domain itself may be scanned. |
+| `"*.example.com"` | Any name under it (`www.example.com`, `shop.example.com`, ...) may be reported. The `*.` entry does **not** include the main domain, which is why both lines are needed. |
+| `"denylist": []` | Nothing is excluded. To exclude something, put it here, for example `"admin.example.com"`. The denylist always wins over the allowlist. |
+
+For a real client, use their domain in both lines and name the file after the engagement (see [One policy file per engagement](#one-policy-file-per-engagement)).
+
+### Step 6. Run your first scan
+
+```sh
+scopemap --scope scope.demo.json --target example.com --dedupe
+```
+
+Be patient: it takes **one to a few minutes**, because `scopemap` deliberately waits between requests to be polite to the free public services it uses. Nothing is sent to `example.com` itself. When it finishes you get a table like this (illustrative values):
+
+```
+ASSET             TYPE    SOURCE                  FIRST SEEN  LAST SEEN
+example.com       domain  rdap                    1995-08-14  2026-08-14
+example.com       host    certspotter,crt.sh,doh  2023-03-01  2026-12-11
+mail.example.com  host    doh                     2026-12-11  2026-12-11
+shop.example.com  host    certspotter,crt.sh      2024-02-10  2026-06-01
+www.example.com   host    certspotter,crt.sh      2023-03-01  2026-06-01
+```
+
+How to read it:
+
+- **ASSET** is a name found in public records.
+- **TYPE** is `host` (a name seen in certificates or DNS records) or `domain` (the registration record).
+- **SOURCE** says which public record sources saw it. `--dedupe` lists all of them on one line, so a name seen by several sources appears once.
+- **FIRST SEEN / LAST SEEN** are dates from those records. A `-` means no date was available.
+
+A name in this list was found in a public record. It does not mean the system is reachable or vulnerable, and `scopemap` does not check.
+
+If you see lines starting with `warning:`, one of the public services was busy or refused the request. The rest of the results are still shown, and the run ends with exit code `1`, which means "incomplete". Wait a few minutes and run it again; do not repeat it in a loop. See [Troubleshooting](#6-troubleshooting).
+
+### Step 7. Save the results
+
+```sh
+scopemap --scope scope.demo.json --target example.com --dedupe > results.txt
+```
+
+This writes the table to `results.txt` (warnings still appear on screen). For a file you can open in Excel or process with other tools, use JSON:
+
+```sh
+scopemap --scope scope.demo.json --target example.com --dedupe --json > results.json
+```
+
+### Step 8. See the safety fence work
+
+Try a domain that is **not** in your scope file:
+
+```sh
+scopemap --scope scope.demo.json --target example.org
+```
+
+You will see:
+
+```
+error: target out of scope: "example.org" is not in the allowlist
+```
+
+Nothing was looked up. This is exactly what protects you from scanning the wrong client by accident: if the domain is not in the file, `scopemap` stops.
+
+### Step 9. Clean up
+
+When an engagement ends, delete the scope file and handle the results as sensitive client data (they list a client's systems). For this demo:
+
+```sh
+cd ..
+rm -r scopemap-demo
+```
+
+On Windows PowerShell use `Remove-Item -Recurse scopemap-demo` instead of `rm -r`.
+
+Next: [1. Installation](#1-installation) has the flags and other install options, [2. Designing a scope policy](#2-designing-a-scope-policy) explains how to write real scope files, and [6. Troubleshooting](#6-troubleshooting) covers common problems.
+
 ## 1. Installation
+
+New to the command line? Follow the [step-by-step quick start](#quick-start-your-first-scan-step-by-step) first. This section is the short reference.
 
 Requires **Go 1.22+**. `scopemap` has **zero third-party dependencies** (standard library only).
 

@@ -8,6 +8,8 @@
 
 ## Install / build
 
+New to the command line? See the [step-by-step quick start](docs/USER_GUIDE.md#quick-start-your-first-scan-step-by-step) in the User Guide.
+
 ```sh
 go build ./cmd/scopemap
 ```
