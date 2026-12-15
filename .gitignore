@@ -10,6 +10,8 @@
 # Local scope policies and results (may name real, authorized targets)
 scope.local.json
 *.local.json
+scope.*.json
+!scope.example.json
 /output/
 /results/
 /out/

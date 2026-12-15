@@ -109,4 +109,4 @@ Apache License 2.0; see [`LICENSE`](LICENSE).
 
 Rejected as malformed (fail closed): allowlist prefixes of `/0` (any spelling, incl. `::ffff:0.0.0.0/96`), IPv4-mapped prefixes shorter than `/96`, zoned IPv6 (`fe80::1%eth0`), and hostnames whose last label is all digits (`3405803781`, `010.0.0.1`), which are ambiguous with IP spellings.
 An exact denylist entry (`internal.example.com`) blocks only that name; use `*.internal.example.com` to block its subtree (list both to block both).
-Keep real engagement policies in `scope.local.json` (git-ignored).
+Use one policy file per engagement or client (for example `scope.acme-2026q4.json`, git-ignored via `scope.*.json`), and keep real target names out of version control; see [One policy file per engagement](docs/USER_GUIDE.md#one-policy-file-per-engagement) in the User Guide.

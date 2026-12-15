@@ -101,11 +101,25 @@ The repository's `scope.example.json` also shows an IP range:
 | One host | `www.example.com` | |
 | Everything except one host | `example.com`, `*.example.com` | `admin.example.com` |
 | Everything except a subtree | `example.com`, `*.example.com` | `internal.example.com`, `*.internal.example.com` |
-| Two organizations | `example.com`, `*.example.com`, `example.org`, `*.example.org` | |
+| Two domains of one organization | `example.com`, `*.example.com`, `example.org`, `*.example.org` | |
 | A test network | `203.0.113.0/24` | |
 | A network minus its upper half | `203.0.113.0/24` | `203.0.113.128/25` |
 
 > **IP targets and netblocks.** With an IP `--target`, only `rdap` runs (`crt.sh`, `certspotter` and `doh` are skipped). It reports a registered netblock only if an allowlisted range **fully contains** it and **no denylisted range overlaps** it at all. A registry allocation larger than your allowlisted range, or one that overlaps a denied range, is dropped. For example, with `scope.example.json` the registered `203.0.113.0/24` is dropped because it overlaps the denied `203.0.113.128/25`; with an allowlist of just `203.0.113.0/24` it is reported.
+
+### One policy file per engagement
+
+Write one policy file per engagement or client, and allow only that client's domains in it. Do not collect every client in one shared file: `scopemap` accepts any target the file allows, so a later run could include a client you did not mean to scan, and one file would also leak the other names if you shared it.
+
+- **Name files after the engagement,** with a `scope.` prefix, for example `scope.acme-2026q4.json`, so they are easy to spot and to ignore in git.
+- **List each domain twice:** `example.com` for the apex and `*.example.com` for its subdomains. Add a `denylist` for anything out of bounds, such as a vendor-run subdomain.
+- **Keep these files out of version control.** They name real targets. Store them outside any repository, or in a clone use the `scope.*.json` pattern (already git-ignored there; only `scope.example.json` is tracked).
+- **For a one-off scan,** create the file, run `scopemap` once per target with `--scope <file>`, then delete it or archive it with the results. A target that is not in the file is refused with exit `2` before anything is queried, so a file you have retired can no longer be used by accident.
+- **Check the file before every run.** The policy decides what `scopemap` may query and report; it cannot tell whether you are authorized to assess those domains. That is your decision, and you should have it in writing (for example, a request or scope statement from the asset owner).
+
+```sh
+scopemap --scope scope.acme-2026q4.json --target acme.example --json --dedupe > acme-2026q4.json
+```
 
 ## 3. Running scans and reading output
 
